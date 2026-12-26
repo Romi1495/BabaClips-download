@@ -1,0 +1,287 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  BabaClips clip hosting. A private S3 bucket served at your domain through CloudFront on the
+  $0 Free plan. Deploy in us-east-1, after the domain's nameservers point at Route 53.
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: babaclips.com
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+    Default: Z05126291MWXRPF0WYJIM
+  AlertEmail:
+    Type: String
+    Description: Where AWS sends the $3 and $5 spending alerts.
+    AllowedPattern: "[^@ ]+@[^@ ]+[.][^@ ]+"
+
+Rules:
+  RightRegion:
+    Assertions:
+      - Assert: !Equals [!Ref "AWS::Region", us-east-1]
+        AssertDescription: Switch the console to US East (N. Virginia), us-east-1. CloudFront needs its certificate there.
+
+Resources:
+  # ---- storage -------------------------------------------------------------
+  Clips:
+    Type: AWS::S3::Bucket
+    # Deleting the stack never deletes your clips.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "babaclips-${AWS::AccountId}"
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          # Not an expiry rule. This only clears pieces of uploads that never finished.
+          - Id: abort-unfinished-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 2}
+
+  ClipsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Clips
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: OnlyThisDistributionCanRead
+            Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub "${Clips.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Site}"
+
+  # ---- delivery ------------------------------------------------------------
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+
+  OriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-clips"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # CloudFront plans require a web ACL. It has no charge while the plan covers it.
+  Firewall:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Scope: CLOUDFRONT
+      DefaultAction: {Allow: {}}
+      VisibilityConfig: {CloudWatchMetricsEnabled: true, SampledRequestsEnabled: true, MetricName: babaclips}
+      Rules:
+        - Name: rate-limit
+          Priority: 0
+          Action: {Block: {}}
+          Statement:
+            RateBasedStatement: {Limit: 2000, AggregateKeyType: IP} # per 5 minutes
+          VisibilityConfig: {CloudWatchMetricsEnabled: true, SampledRequestsEnabled: true, MetricName: babaclips-rate}
+
+  Site:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: BabaClips
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        Aliases: [!Ref DomainName]
+        DefaultRootObject: index.html
+        WebACLId: !GetAtt Firewall.Arn
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: clips
+            DomainName: !GetAtt Clips.RegionalDomainName
+            OriginAccessControlId: !GetAtt OriginAccess.Id
+            S3OriginConfig: {OriginAccessIdentity: ""}
+        # The Free plan allows AWS-managed policies only.
+        DefaultCacheBehavior:
+          TargetOriginId: clips
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # SecurityHeadersPolicy
+        # S3 answers 403 for a missing file, because the bucket can't be listed.
+        CustomErrorResponses:
+          - {ErrorCode: 403, ResponseCode: 404, ResponsePagePath: /404.html, ErrorCachingMinTTL: 10}
+
+  FreePlan:
+    Type: AWS::PricingPlanManager::Subscription
+    Properties:
+      PlanFamily: CloudFront
+      PlanTier: FREE
+      ResourceArns:
+        - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Site}"
+        - !GetAtt Firewall.Arn
+        - !Sub "arn:${AWS::Partition}:route53:::hostedzone/${HostedZoneId}"
+
+  DnsIpv4:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt Site.DomainName
+        HostedZoneId: Z2FDTNDATAQYW2 # the same for every CloudFront distribution
+
+  DnsIpv6:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: AAAA
+      AliasTarget:
+        DNSName: !GetAtt Site.DomainName
+        HostedZoneId: Z2FDTNDATAQYW2
+
+  # ---- access for the app --------------------------------------------------
+  # Can manage clips in this one bucket and nothing else in the account. No access key is created
+  # here, because stack outputs would expose it.
+  Uploader:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: manage-clips
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:DeleteObject, s3:AbortMultipartUpload]
+                Resource: !Sub "${Clips.Arn}/*"
+              - Effect: Allow
+                Action: s3:ListBucket # to total up storage for the 200 GB limit
+                Resource: !GetAtt Clips.Arn
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation # so deleted clips disappear right away
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Site}"
+
+  # ---- access for friends --------------------------------------------------
+  # Each friend has a user named after a code, like 0a, and all their clips have an ID that starts with it.
+  # AWS fills in the name of whoever is asking, so one policy covers everyone: a friend can add, replace and
+  # remove their own clips and nothing else. The question marks stand for the other 8 characters of an ID.
+  # A user can do nothing until you create an access key for it. To cut one friend off, delete their key.
+  Friends:
+    Type: AWS::IAM::Group
+    Properties:
+      Policies:
+        - PolicyName: own-clips
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload]
+                Resource:
+                  - !Sub "${Clips.Arn}/${!aws:username}????????"
+                  - !Sub "${Clips.Arn}/v/${!aws:username}????????.mp4"
+                  - !Sub "${Clips.Arn}/t/${!aws:username}????????.jpg"
+                  - !Sub "${Clips.Arn}/d/${!aws:username}????????.json"
+              - Effect: Allow
+                Action: s3:GetObject # the page a clip is shown on
+                Resource: !Sub "${Clips.Arn}/_clip.html"
+              - Effect: Allow
+                Action: s3:ListBucket # to total up their own clips for the 10 GB limit in the app
+                Resource: !GetAtt Clips.Arn
+                Condition: {StringEquals: {s3:prefix: "v/${aws:username}"}}
+
+  FriendA: {Type: AWS::IAM::User, Properties: {UserName: "0a", Groups: [!Ref Friends]}}
+  FriendB: {Type: AWS::IAM::User, Properties: {UserName: "0b", Groups: [!Ref Friends]}}
+  FriendC: {Type: AWS::IAM::User, Properties: {UserName: "0c", Groups: [!Ref Friends]}}
+  FriendD: {Type: AWS::IAM::User, Properties: {UserName: "0d", Groups: [!Ref Friends]}}
+  FriendE: {Type: AWS::IAM::User, Properties: {UserName: "0e", Groups: [!Ref Friends]}}
+  FriendF: {Type: AWS::IAM::User, Properties: {UserName: "0f", Groups: [!Ref Friends]}}
+  FriendG: {Type: AWS::IAM::User, Properties: {UserName: "0g", Groups: [!Ref Friends]}}
+  FriendH: {Type: AWS::IAM::User, Properties: {UserName: "0h", Groups: [!Ref Friends]}}
+  FriendJ: {Type: AWS::IAM::User, Properties: {UserName: "0j", Groups: [!Ref Friends]}}
+  FriendK: {Type: AWS::IAM::User, Properties: {UserName: "0k", Groups: [!Ref Friends]}}
+
+  # ---- spending alerts -----------------------------------------------------
+  SpendingAlerts:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: 5, Unit: USD}
+        CostTypes: {IncludeCredit: false} # alert on real usage even while credits are paying
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 60, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+
+  # Once the month's bill passes $5, this stops friends from uploading. Your own key keeps working. AWS works
+  # the bill out a few times a day, so it can come hours late.
+  PauseFriendUploads:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attached to the friends group by the BabaClips budget when the month's bill passes $5.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Deny, Action: s3:PutObject, Resource: "*"}
+
+  BudgetRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: budgets.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref "AWS::AccountId"}
+              ArnLike: {aws:SourceArn: !Sub "arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/*"}
+      Policies:
+        - PolicyName: pause-friends
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [iam:AttachGroupPolicy, iam:DetachGroupPolicy]
+                Resource: !GetAtt Friends.Arn
+                Condition: {ArnEquals: {iam:PolicyARN: !Ref PauseFriendUploads}}
+
+  PauseFriends:
+    Type: AWS::Budgets::BudgetsAction
+    Properties:
+      BudgetName: !Ref SpendingAlerts
+      NotificationType: ACTUAL
+      ActionThreshold: {Type: PERCENTAGE, Value: 100}
+      ActionType: APPLY_IAM_POLICY
+      ApprovalModel: AUTOMATIC
+      ExecutionRoleArn: !GetAtt BudgetRole.Arn
+      Definition: {IamActionDefinition: {PolicyArn: !Ref PauseFriendUploads, Groups: [!Ref Friends]}}
+      Subscribers: [{Type: EMAIL, Address: !Ref AlertEmail}]
+
+Outputs:
+  Website:
+    Value: !Sub "https://${DomainName}"
+  BucketName:
+    Value: !Ref Clips
+  DistributionId:
+    Value: !Ref Site
+  UploaderUser:
+    Value: !Ref Uploader
+  PlanStatus:
+    Value: !GetAtt FreePlan.Status

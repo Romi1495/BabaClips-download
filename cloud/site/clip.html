@@ -1,0 +1,284 @@
+<!doctype html>
+<!--
+  The page people see when they open a clip. BabaClips fills in the {{names}}:
+    {{title}} {{date}} {{game}} {{id}} {{domain}} {{width}} {{height}}
+    {{video}}  address of the video
+    {{image}}  address of the thumbnail. A line that uses it is left out if a clip has none.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{title}}</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+
+<!-- What Discord and other apps show when you paste the link -->
+<meta name="theme-color" content="#88c0d0">
+<meta property="og:site_name" content="BabaClips">
+<meta property="og:title" content="{{title}}">
+<meta property="og:url" content="https://{{domain}}/{{id}}">
+<meta property="og:type" content="video.other">
+<meta property="og:video" content="{{video}}">
+<meta property="og:video:secure_url" content="{{video}}">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="{{width}}">
+<meta property="og:video:height" content="{{height}}">
+<meta property="og:image" content="{{image}}">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="watch">
+<canvas class="glow" width="192" height="108" aria-hidden="true"></canvas>
+<header>
+  <a href="/"><img src="/icon.svg" alt="" width="28" height="28">BabaClips</a>
+</header>
+<main class="clip" style="--w: {{width}}; --h: {{height}}">
+  <div class="screen">
+    <video controls autoplay playsinline preload="metadata"
+      poster="{{image}}"
+      src="{{video}}"></video>
+    <span class="wait" aria-hidden="true"></span>
+    <button class="big" aria-label="Play" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg></button>
+    <button class="sound" hidden>Turn on sound</button>
+    <div class="bar" hidden>
+      <button class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="start" d="M8 5l11 7-11 7z"/><path class="pause" d="M8.5 5.5v13M15.5 5.5v13"/></svg></button>
+      <span class="clock"></span>
+      <div class="slider seek"><i></i><input type="range" min="0" max="0" step="any" value="0" aria-label="Position in the clip"></div>
+      <div class="volume">
+        <div class="level">
+          <output aria-hidden="true"></output>
+          <div class="slider"><i></i><input type="range" min="0" max="1" step="0.01" aria-label="Volume" aria-orientation="vertical"></div>
+        </div>
+        <button class="mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="cone" d="M4.5 9.5v5H8l4.5 4v-13L8 9.5z"/><path class="low" d="M16 9.3a4 4 0 010 5.4"/><path class="high" d="M18.7 6.6a7.8 7.8 0 010 10.8"/><path class="off" d="M16.2 9.7l4.6 4.6M20.8 9.7l-4.6 4.6"/></svg></button>
+      </div>
+      <button class="full"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="enter" d="M4 9V6.5A2.5 2.5 0 016.5 4H9M15 4h2.5A2.5 2.5 0 0120 6.5V9M20 15v2.5a2.5 2.5 0 01-2.5 2.5H15M9 20H6.5A2.5 2.5 0 014 17.5V15"/><path class="leave" d="M9 4v2.5A2.5 2.5 0 016.5 9H4M20 9h-2.5A2.5 2.5 0 0115 6.5V4M15 20v-2.5a2.5 2.5 0 012.5-2.5H20M4 15h2.5A2.5 2.5 0 019 17.5V20"/></svg></button>
+    </div>
+  </div>
+  <div class="about">
+    <div>
+      <h1>{{title}}</h1>
+      <p><span class="game">{{game}}</span><time>{{date}}</time></p>
+    </div>
+    <button class="copy" data-link="https://{{domain}}/{{id}}">Copy link</button>
+  </div>
+</main>
+<script>
+{
+  const $ = selector => document.querySelector(selector);
+  const video = $('video'), sound = $('.sound'), copy = $('.copy'), game = $('.game');
+
+  // Most clips are called "<game> clip", so don't say the game twice.
+  if (!game.textContent || $('h1').textContent.includes(game.textContent)) game.remove();
+
+  // Browsers often refuse to start a video with sound. Then start it muted, with a button for the sound.
+  video.play().catch(error => {
+    if (error.name !== 'NotAllowedError') return;
+    video.muted = true;
+    video.play().then(() => sound.hidden = !video.muted, () => video.muted = false);
+  });
+  sound.onclick = () => { video.muted = false; video.currentTime = 0; video.play(); };
+  video.addEventListener('volumechange', () => { if (!video.muted) sound.hidden = true; });
+
+  // ---- the player's own controls ----
+  // Without this script, or if the clip can't be played, the browser's controls stay.
+  const player = $('.screen'), bar = $('.bar'), big = $('.big'), seek = $('.seek input');
+  const volume = $('.volume'), mute = $('.mute'), level = $('.level input'), full = $('.full');
+  const root = document, name = (button, text, key) => { button.ariaLabel = text; button.title = `${text} (${key})`; };
+  const at = (input, part) => input.parentNode.style.setProperty('--at', part);
+  // Sliders follow the pointer themselves: in Safari's engine, dragging a vertical one doesn't work.
+  const slide = (input, vertical, set) => {
+    const box = input.parentNode;
+    const move = e => {
+      const r = box.getBoundingClientRect(); // the knob is 16 pixels, and its middle marks the spot
+      const part = vertical ? (r.bottom - 8 - e.clientY) / (r.height - 16) : (e.clientX - r.left - 8) / (r.width - 16);
+      set(Math.min(Math.max(part, 0), 1) * input.max);
+    };
+    box.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      box.setPointerCapture(e.pointerId);
+      move(e);
+    });
+    box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) move(e); });
+    input.oninput = () => set(+input.value); // the keyboard, and screen readers
+  };
+  const time = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const own = on => { video.controls = !on; bar.hidden = !on; paintPlay(); };
+
+  // They fade out while the clip plays and nobody touches anything.
+  let resting = 0, touch = false, wasIdle = false, dragging = false, resume = false;
+  const wake = (after = 2500) => {
+    player.classList.remove('idle');
+    clearTimeout(resting);
+    resting = setTimeout(() => {
+      if (video.paused) return;
+      if (dragging || !touch && bar.matches(':hover')) return wake();
+      openVolume(false);
+      player.classList.add('idle');
+    }, after);
+  };
+  player.addEventListener('pointerdown', e => {
+    touch = e.pointerType !== 'mouse';
+    wasIdle = player.classList.contains('idle');
+    if (!volume.contains(e.target)) openVolume(false);
+    wake();
+  }, true);
+  player.addEventListener('pointermove', e => { touch = e.pointerType !== 'mouse'; wake(); });
+  player.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') wake(500); });
+  player.addEventListener('focusin', () => wake());
+
+  // Play and pause
+  const toggle = () => video.paused ? video.play().catch(() => {}) : video.pause();
+  const paintPlay = () => {
+    const paused = video.paused && !resume;
+    player.classList.toggle('paused', paused);
+    big.hidden = bar.hidden || !paused || dragging;
+    name($('.play'), paused ? 'Play' : 'Pause', 'Space');
+  };
+  $('.play').onclick = big.onclick = toggle;
+  video.onclick = () => {
+    if (video.controls) return;
+    if (!touch || video.paused) toggle();
+    else if (!wasIdle) player.classList.add('idle'); // on a phone, a tap shows or hides the controls
+  };
+  video.ondblclick = () => { if (!touch && !video.controls) full.click(); };
+  video.addEventListener('play', () => { paintPlay(); wake(); follow(); });
+  video.addEventListener('pause', () => { paintPlay(); wake(); });
+  video.addEventListener('error', () => own(false));
+  video.addEventListener('waiting', () => player.classList.add('waiting'));
+  for (const event of ['playing', 'canplay', 'pause', 'error']) video.addEventListener(event, () => player.classList.remove('waiting'));
+  video.addEventListener('timeupdate', () => { if (video.readyState > 2) player.classList.remove('waiting'); }); // Safari can leave out the others after a jump
+
+  // Moving through the clip. One jump at a time, because each can mean a new download.
+  let wanted = null;
+  const go = t => {
+    wanted = Math.min(Math.max(t, 0), video.duration || 0);
+    if (!video.seeking) video.currentTime = wanted;
+    paintTime();
+  };
+  const paintTime = () => {
+    const length = video.duration || 0, now = Math.min(wanted ?? video.currentTime, length);
+    seek.max = length;
+    seek.value = now;
+    seek.ariaValueText = `${time(now)} of ${time(length)}`;
+    at(seek, length ? now / length : 0);
+    $('.clock').textContent = `${time(now)} / ${time(length)}`;
+  };
+  const paintLoaded = () => {
+    let loaded = 0;
+    for (let i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= video.currentTime + .1) loaded = Math.max(loaded, video.buffered.end(i));
+    seek.parentNode.style.setProperty('--loaded', video.duration ? loaded / video.duration : 0);
+  };
+  const follow = () => { paintTime(); if (!video.paused) requestAnimationFrame(follow); };
+  // It holds still while you drag, and plays on from there if it was playing.
+  seek.parentNode.addEventListener('pointerdown', e => { if (e.button) return; dragging = true; resume = !video.paused; video.pause(); });
+  slide(seek, false, go);
+  for (const event of ['pointerup', 'pointercancel']) addEventListener(event, () => {
+    if (!dragging) return;
+    if (resume && (wanted ?? video.currentTime) < video.duration - .05) video.play().catch(() => {});
+    dragging = resume = false;
+    paintPlay();
+  });
+  video.addEventListener('seeked', () => {
+    if (wanted !== null && Math.abs(video.currentTime - wanted) > .05) video.currentTime = wanted;
+    else { wanted = null; paintTime(); }
+  });
+  for (const event of ['durationchange', 'timeupdate']) video.addEventListener(event, paintTime);
+  for (const event of ['progress', 'timeupdate']) video.addEventListener(event, paintLoaded);
+
+  // Volume. A mouse opens the slider by pointing at the speaker, a finger by tapping it.
+  let audible = 1, closing = 0;
+  const openVolume = open => { clearTimeout(closing); volume.classList.toggle('open', open); };
+  const setVolume = v => { video.muted = false; video.volume = Math.min(Math.max(v, 0), 1); };
+  const paintVolume = () => {
+    const now = video.muted ? 0 : video.volume;
+    if (now) audible = now;
+    level.value = now;
+    at(level, now);
+    level.ariaValueText = $('.level output').textContent = `${Math.round(now * 100)}%`;
+    volume.classList.toggle('silent', !now);
+    volume.classList.toggle('quiet', now < .5);
+    name(mute, now ? 'Mute' : 'Turn sound on', 'M');
+  };
+  const toggleMute = () => video.muted || !video.volume ? setVolume(audible) : video.muted = true;
+  mute.onclick = e => {
+    if (touch && e.detail && !volume.classList.contains('fixed') && !volume.classList.contains('open')) openVolume(true);
+    else toggleMute();
+  };
+  slide(level, true, v => setVolume(Math.round(v * 100) / 100));
+  volume.onpointerenter = e => { if (e.pointerType === 'mouse') openVolume(true); };
+  volume.onpointerleave = e => { if (e.pointerType === 'mouse' && !e.buttons) openVolume(false); };
+  addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && !volume.contains(e.target)) openVolume(false); });
+  volume.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) openVolume(true); });
+  volume.addEventListener('focusout', e => { if (!volume.contains(e.relatedTarget) && !volume.matches(':hover')) openVolume(false); });
+  video.addEventListener('volumechange', paintVolume);
+  // On iPhone and iPad only the side buttons change the volume: what a page sets is ignored. So there's no slider there.
+  const probe = document.createElement('video');
+  probe.volume = .5;
+  setTimeout(() => volume.classList.toggle('fixed', probe.volume !== .5));
+
+  // Fullscreen. An iPhone only does this for the video itself, with Apple's own controls.
+  const enter = player.requestFullscreen ?? player.webkitRequestFullscreen;
+  const isFull = () => (root.fullscreenElement ?? root.webkitFullscreenElement) === player;
+  const paintFull = () => { player.classList.toggle('whole', isFull()); name(full, isFull() ? 'Leave fullscreen' : 'Fullscreen', 'F'); };
+  full.hidden = !enter && !video.webkitEnterFullscreen;
+  full.onclick = async () => {
+    if (isFull()) return (root.exitFullscreen ?? root.webkitExitFullscreen).call(root);
+    if (!enter) return video.webkitEnterFullscreen();
+    try {
+      await enter.call(player);
+      if (touch) await screen.orientation.lock(video.videoWidth > video.videoHeight ? 'landscape' : 'portrait'); // turn an Android phone's picture
+    } catch { } // refused, or a device that doesn't turn
+  };
+  for (const event of ['fullscreenchange', 'webkitfullscreenchange']) root.addEventListener(event, paintFull);
+
+  // Keys work without clicking the video first. Clicked buttons don't take the focus, so Space keeps meaning play.
+  bar.onmousedown = e => { if (e.target.closest('button')) e.preventDefault(); };
+  addEventListener('keydown', e => {
+    if (video.controls || e.ctrlKey || e.altKey || e.metaKey) return;
+    const inside = player.contains(e.target) || isFull() || root.documentElement.scrollHeight <= innerHeight; // else up and down scroll
+    const louder = by => { setVolume((video.muted ? 0 : video.volume) + by); if (!volume.classList.contains('fixed')) { openVolume(true); closing = setTimeout(openVolume, 1200, false); } };
+    const act = {
+      ' ': !e.target.closest('button, a') && (() => { if (!e.repeat) toggle(); }),
+      ArrowLeft: () => go((wanted ?? video.currentTime) - 5),
+      ArrowRight: () => go((wanted ?? video.currentTime) + 5),
+      ArrowUp: inside && (() => louder(.05)),
+      ArrowDown: inside && (() => louder(-.05)),
+      m: () => { if (!e.repeat) toggleMute(); },
+      f: () => { if (!e.repeat && !full.hidden) full.click(); },
+    }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!act) return;
+    e.preventDefault();
+    wake();
+    act();
+  });
+
+  own(!video.error);
+  paintTime(); paintVolume(); paintFull();
+  if (!video.paused) { wake(); follow(); }
+
+  // The page takes its colours from the clip: a tiny copy of the picture, stretched behind everything.
+  const glow = $('.glow').getContext('2d');
+  const tiny = Object.assign(document.createElement('canvas'), { width: 12, height: 7 });
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let painted = false;
+  const paint = () => {
+    if (video.readyState < 2) return;
+    tiny.getContext('2d').drawImage(video, 0, 0, 12, 7);
+    glow.globalAlpha = painted ? .2 : 1; // ease into the new colours
+    glow.imageSmoothingQuality = 'high';
+    glow.drawImage(tiny, 0, 0, 192, 108);
+    painted = true;
+  };
+  video.addEventListener('loadeddata', paint);
+  setInterval(() => { if (!video.paused && !document.hidden && !still.matches) paint(); }, 200);
+
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(copy.dataset.link); copy.textContent = 'Copied'; }
+    catch { copy.textContent = 'Copy it from the address bar'; }
+    setTimeout(() => copy.textContent = 'Copy link', 2000);
+  };
+}
+</script>
+</body>
+</html>

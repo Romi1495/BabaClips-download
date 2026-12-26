@@ -1,0 +1,271 @@
+# BabaClips
+
+A small Windows game recorder. It sits in the tray, keeps the last 30 seconds of your game in memory, and saves them when you press tilde (`~`, the key left of 1). Or it records every game from start to finish, and tilde bookmarks the moments you want to find again.
+
+## Download
+
+Get the newest zip from the [releases](https://github.com/Romi1495/BabaClips-download/releases/latest), for Windows 11 or Windows 10 version 2004 and later. Right-click it, choose **Properties**, tick **Unblock**, extract it and open **Install**. `READ ME FIRST.txt` in the zip has the rest. After that, it tells you about new versions itself.
+
+## Setup
+
+This is for building it yourself.
+
+You need Windows 11 or Windows 10 version 2004+, the [.NET 10 SDK](https://dotnet.microsoft.com/download), git, and the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) (most gaming PCs already have it; `setup.ps1` checks).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+.\install
+```
+
+`setup.ps1` downloads a pinned OBS release (about 235 MB), verifies its hash and keeps the 52 MB that recording needs. It also gets `WebView2Loader.dll`, a 0.2 MB file from Microsoft that the clip window needs.
+
+`install` builds BabaClips, puts it in `%LOCALAPPDATA%\Programs\BabaClips`, adds it to the Start menu and starts it. It only affects your Windows account and doesn't need administrator rights.
+
+| | |
+|---|---|
+| `.\install` | Install, or update after a change. It closes a running BabaClips first, which also stops uploads, and refuses while a game is being captured |
+| `.\install -Startup` | The same, and BabaClips starts with Windows from now on |
+| `.\install -NoStartup` | The same, and it no longer starts with Windows |
+
+If the build fails, the installed copy stays as it was. Opening BabaClips from the Start menu while it's already running shows the clip window. To remove it, quit it from the tray, then delete that folder and the BabaClips shortcut in the Start menu, plus the one in `shell:startup` if you used `-Startup`. Your clips and settings are elsewhere and stay.
+
+While working on the code, `dotnet run -c Release` still runs it straight from this folder. Quit the installed one first, because only one can run at a time.
+
+**First test:** right-click the tray icon, choose **Capture desktop**, wait for the frame around the icon to turn green, then press tilde. A small popup says "Clip saved". The sound that goes with it only plays in games. After that, try a game.
+
+## Clips or full recordings
+
+**What to record** at the top of Settings has two ways of recording, one at a time:
+
+- **Clips.** The last 30 seconds stay in memory and tilde saves them.
+- **Full recordings with bookmarks.** Every game is recorded from start to finish, and tilde marks the moment. Nothing is held in memory for clips.
+
+Switching never touches what you already recorded. If you switch during a recording, it applies once that ends. With full recordings, `Ctrl+F9` stops the recording and starts a new one. While it's stopped, tilde has nothing to mark, so the popup says that nothing is being recorded.
+
+## Using it
+
+| Frame around the tray icon | Meaning |
+|---|---|
+| Grey, and the cat too | Waiting for a game, or a full recording you stopped |
+| Green | Buffering, tilde saves a clip |
+| Red | Recording to disk. Tilde adds a bookmark if you chose full recordings, and saves a clip if not |
+
+- Capture starts when a listed game comes to the foreground and stops when it closes. To add a game, switch to it once, then choose **Always capture ...** in the tray menu.
+- Tilde saves a clip or adds a bookmark, also while Shift or Ctrl is held. Ctrl+F9 starts or stops a full recording. The keys only do this while the captured game is in front, so they work normally in your other programs.
+- Once the clip is really on disk, a small popup shows at the top left of the game for 2 seconds and a short sound plays. If it couldn't be saved, the popup has a red cross and says why, and a lower sound plays. Each has a switch in **Settings**; turning one on shows or plays it once. Change the volume in Windows' volume mixer, under BabaClips.
+- The popup never takes focus, clicks go through it, and neither ends up in recordings of a game. A game in exclusive fullscreen covers the popup, so there the sound tells you. While you capture the desktop, the sound stays off because every sound on the PC is recorded then, and the popup is hidden from the recording.
+- Files go to `Videos\BabaClips\<game>`. Audio track 1 is the full mix; the tracks after it are the game, voice chat and microphone separately.
+
+## Viewing and trimming
+
+Left-click the tray icon. Point at the picture for play, the time, a timeline of the whole recording, the volume and fullscreen. Drag the amber handles, or press I and O (**Start here** and **End here**) at the frames you want. **Save trim** makes a new clip and keeps the original; **Trim and share** also uploads it. Every recording opens with all of it selected. Sharing takes up to 10 minutes of video, and asks first when the upload is over 500 MB. Trims aren't re-encoded, so they take a moment and lose no quality.
+
+| Key | |
+|---|---|
+| Space | Play or pause the trimmed part |
+| Left, Right | One frame. With Shift, one second |
+| I, O | Start or end the trim here |
+| Up, Down | Previous or next clip |
+| Delete | Move to the Recycle Bin |
+| B | Next bookmark. With Shift, the previous one |
+| T | Trim around the bookmark you're at |
+| F, or double-click the picture | Fullscreen, and back. Esc also leaves |
+| M | Mute, or turn the sound back on |
+| Ctrl+F | Search the clips. Esc closes it |
+| Mouse wheel on the filmstrip | Zoom, for long recordings. With Shift, move along |
+
+Full recordings show up here too, so you can cut clips from a whole session.
+
+Your bookmarks are the purple paws above the filmstrip. Click one to jump to it, or step through them with the arrows below the strip. **Trim around it** then selects the seconds before it, as many as `ClipSeconds` says, plus 5 after it, and zooms in so you can adjust the ends. **Undo trim** zooms back out. Trims keep the bookmarks inside them. Bookmarks are kept in `%LOCALAPPDATA%\BabaClips\bookmarks.json` by file name, so they stay with a recording when you move the clips folder, but not if you rename the file.
+
+Two buttons above the list filter it by game and by type of recording. With many games, open the first one and type part of a name.
+
+The magnifying glass next to them opens a search over those two buttons. It looks at titles, characters, games and dates as you type, and every word has to fit: `ahri december`, `siege yesterday`, `2023-06`. Filters that are on still count, so the field shows them, and a click on one takes it off. The up and down arrows go through the results, and Enter opens one and gives the keys back to the player.
+
+Each clip has a small tag for its game; point at the tag for the full name. Each clip is named after the character you played, and full recordings also show your kills, deaths and assists. Where that isn't known, you see the time instead.
+
+| Game | Character and score |
+|---|---|
+| League of Legends | From the game while you play. Clips made earlier get the champion from League's own logs, which don't hold a score |
+| Rainbow Six Siege | From the replays Siege saves after each round, once you've closed the game. Older clips get theirs too, as long as Siege still has the replay. The score covers the rounds you recorded |
+| Deadlock | From [deadlock-api.com](https://deadlock-api.com), a community site that knows most matches but not all. It's sent your public Steam ID; **Show your hero on Deadlock clips** in Settings turns that on or off, and it's off in a new install. Names show up some time after the match, and older clips get theirs too |
+| Others | Not available, so they show the time |
+
+The names are kept in `%LOCALAPPDATA%\BabaClips\characters.json`. The files themselves aren't renamed.
+
+A clip can also have a title of its own. Type it in the title field under the video and press Enter. It shows first in the list, with the character after it, and it's the title of the page when you share the clip. After sharing, a new title only changes the list. Trims take over the title of the original. Titles are kept in `titles.json` in the same folder.
+
+The two lists above the clips narrow them down by game and by type: full sessions, untrimmed clips, trimmed clips or posted clips. Posted means it has a link, so a trim you shared is under both trimmed and posted.
+
+## Importing clips from Medal
+
+Open **Settings** and choose **Import old clips from Medal**. BabaClips reads Medal's settings to find its folder. If it can't, it asks you for it: in Medal, the folder is in Settings under PC Storage. It then says how many clips there are and how much space they take, and imports nothing until you confirm.
+
+Every clip you **posted on Medal** is ticked at first, with the file on this PC if there is one. Posts that are only on Medal are downloaded from their public pages on medal.tv, one at a time and never while you play. That's the clip as you posted it, without Medal's watermark. BabaClips doesn't sign in, sends nothing about you, and doesn't go online before you press Import. The window says how many clips it will download and roughly how much that is. Medal doesn't offer this officially, so it may stop working; posts it couldn't get are listed in Settings, and importing again tries them again.
+
+You can add the ones you saved with a key but never posted, the ones Medal recorded automatically (full recordings and its automatic clips), and the ones Medal has no details on. A slider sets the longest video to bring in, from 30 seconds to any length, starting at 10 minutes. The window always says how many clips are left out. Clips that Medal uploaded by itself but you never posted don't count as posted. If Medal's list of clips can't be read, everything is included and BabaClips says so.
+
+- **On the same drive** the clips take no extra space. Both apps get a name for the same file (a hard link), so a clip you delete in one stays in the other. The space is only freed once it's gone from both.
+- **On another drive**, or one that isn't formatted as NTFS, they're copied, and each copy is compared with the original. This waits while you play. If what you chose doesn't fit, BabaClips says so and waits for a shorter length.
+
+Medal's own files are never changed, and nothing is uploaded. Clips keep their game and date. For most downloaded posts that's the date you posted them, because Medal doesn't say when you played. Recordings over 10 minutes become full sessions. The titles you gave clips on Medal come along, and so do the champion and score of some League clips. Titles that Medal made up, like "Untitled", don't.
+
+A bar in Settings fills with the number of clips imported, like "175 of 351". Clips from earlier imports count too, so it carries on where it was. It turns grey while a game holds it up, and the yellow part is clips that couldn't be imported.
+
+Medal saves many clips in H.265, a format that Edge and some other browsers play without a picture. When you first open or share one, BabaClips makes a copy in H.264 for that, which can take a few seconds. The clip itself doesn't change. The copies are in `%LOCALAPPDATA%\BabaClips\playable`, take at most 5 GB, and can be deleted at any time.
+
+Imported clips have `(Medal)` in their name. They don't count toward the storage limit and it never deletes them. Trims you make from them do count, like any trim.
+
+If you imported more than you wanted, choose the import again. Clips from before that don't fit your choice can be taken out there. That only removes them from BabaClips, and only if Medal still has them. Shared clips, renamed clips and trims you made stay.
+
+Importing again only adds what's new, also when you make a wider choice, so clips you deleted in BabaClips stay gone. To bring those back, delete `%LOCALAPPDATA%\BabaClips\medal-imported.txt` and import again. That adds a second copy of clips you've renamed since.
+
+MKV files and damaged files are left out, and BabaClips says how many.
+
+## Sharing clips
+
+Use **Share** in the clip window, or right-click the tray icon and open **Share a clip**. Picking a new clip uploads it and copies its link; picking one that's already uploaded just copies the link. Uploads only start when you ask, so they never compete with a match for bandwidth.
+
+One-time setup, after deploying `cloud/babaclips.yaml`:
+
+1. In the AWS console, open **IAM > Users**, choose the user the stack created, then **Security credentials > Create access key** (choose *Application running outside AWS*) and **Download .csv file**.
+2. In the tray menu, choose **Connect to share clips...** and pick that file.
+3. Delete the file. BabaClips keeps its own copy, encrypted for your Windows account.
+
+Each clip becomes `v/ID.mp4`, `t/ID.jpg`, `d/ID.json` (title and date) and a page at `/ID`. The original on your PC is never changed. **Remove link** in the clip window takes them all down; the link stops working within 5 minutes, and saved copies of the video on CloudFront expire within a day.
+
+## Giving BabaClips to friends
+
+Each friend gets the ready-made zip and a key of their own. Never give anyone your own key: it can delete every clip and change the website.
+
+**A key for a friend.** `cloud/babaclips.yaml` makes ten users for this, `0a` to `0h`, `0j` and `0k`, all without a key. In the AWS console, open **IAM > Users**, choose one that nobody has yet, then **Security credentials > Create access key**, and send the .csv file privately. Add a tag with the friend's name, so you know who has which. All their links start with that code, like `babaclips.com/0a…`. AWS lets their key add, replace and remove only those, and list only those videos.
+
+**Cutting one off.** Delete that access key. Their clips stay online and everyone else's key keeps working.
+
+**Costs.** The app stops a friend at 10 GB (`FriendLimitGb`), but AWS doesn't check that. Once the month's bill passes $5, a budget rule blocks uploads with friends' keys. That can come hours late, because AWS works the bill out only a few times a day. Your own key keeps working.
+
+**Publishing a version.** On GitHub, in the private repository, open **Actions > Publish a version > Run workflow**, and give it a higher number than the last one. It builds the download on a Windows machine, tries the installer there, copies this version's source to the public repository [BabaClips-download](https://github.com/Romi1495/BabaClips-download) without `CLAUDE.md` or the history, and makes a release with the zip. Never change the public repository by hand, because the next version replaces everything in it. The source has to be there because OBS's licence asks for it.
+
+It needs a token that may only write to the public repository. On GitHub, open **Settings > Developer settings > Personal access tokens > Fine-grained tokens** and make one with **Only select repositories** set to BabaClips-download and one permission, **Contents: Read and write**. Save it in the private repository under **Settings > Secrets and variables > Actions** as `PUBLIC_REPO_TOKEN`. When it expires, publishing stops with a message, and nothing else breaks.
+
+`.\release 1.0` makes the same zips in the `release` folder on your own PC, without putting anything online.
+
+**Updates.** Each time the clip window opens, a published copy asks GitHub for the newest version. If there is one, a green button shows above **Settings**. It downloads the new version, compares it with the SHA-256 that GitHub has for it, and puts it beside the installed one. Once no game is being captured and nothing is being trimmed, shared, moved or imported, BabaClips closes, the two folders swap names, and it opens again. If the new version doesn't start, the old one comes back. `%LOCALAPPDATA%\BabaClips\update-error.log` says why. A copy you built yourself with `.\install` has no version number and never updates itself, so use `git pull` and `.\install` there.
+
+## Changing the website
+
+The website is the plain HTML and CSS in `cloud/site`:
+
+| File | |
+|---|---|
+| `style.css` | Colours, fonts and layout for every page |
+| `clip.html` | The page people see when they open a clip. BabaClips fills in `{{title}}`, `{{date}}` and so on |
+| `index.html`, `404.html`, `icon.svg` | The home page, the "not found" page and the icon |
+
+From this folder:
+
+```powershell
+.\site            # opens a preview with your newest clip, and refreshes as you save files
+.\site publish    # puts it online and redraws every clip you've already shared
+```
+
+Changes take up to 5 minutes to show. The app itself doesn't need rebuilding or restarting. You can add images, scripts and fonts too; everything in the folder is published, apart from files whose names start with a dot.
+
+To change the app's own window, edit `src/ui` and rebuild. All its colours are at the top of `app.css`. The app and tray icons are in `icons`, made from `cat.jpg` by `make.py`. The two sounds are in `sounds`, also made by a `make.py`.
+
+## Settings
+
+Open **Settings** at the bottom left of the clip window, or from the tray menu. Changes save as you make them and apply right away. Changing the picture or sound restarts capture, which empties the current replay buffer; during a full recording it waits until the recording ends.
+
+The same settings, and a few rarely needed ones, are in `%LOCALAPPDATA%\BabaClips\settings.json`:
+
+| Setting | Default | |
+|---|---|---|
+| `Games` | League, Siege, Deadlock, PoE 2, Minecraft | Executable names |
+| `ClipSeconds` | 30 | 5 to 600, held in RAM (about 75 MB for 30 s) |
+| `Fps` | 60 | |
+| `MaxHeight` | 1080 | Taller screens are scaled down on the GPU. 0 keeps native |
+| `Quality` | `standard` | `small`, `standard` and `high` follow the resolution and frame rate. `custom` uses `BitrateMbps` |
+| `BitrateMbps` | 20 | Only for `custom` |
+| `GpuIndex` | 0 | Which graphics card OBS runs on. 0 is the one with your main screen. In Settings if you have more than one |
+| `Microphone`, `MicrophoneDevice` | true, `default` | |
+| `VoiceApp` | `Discord.exe` | Empty to turn off |
+| `RecordFullSessions` | false | true is full recordings with bookmarks, false is clips |
+| `FolderLimitGb` | half the free space, at most 500 | Set when BabaClips first starts. See below. At least 10. 0 removes the limit |
+| `KeepSessionsDays` | 0 | Also deletes full recordings older than this, unless you shared them. 0 turns it off |
+| `ClipHotkey`, `RecordHotkey` | `Tilde`, `Ctrl+F9` | Examples: `F8`, `Ctrl+Alt+C`, `Shift+Insert`, `Num5` |
+| `ClipPopup`, `ClipSound` | true | What tells you a clip or bookmark was saved, or that it failed |
+| `OutputFolder` | empty | Where clips are saved. Empty means `Videos\BabaClips` |
+| `DeadlockNames` | false | Look up your Deadlock hero and score on deadlock-api.com |
+| `ClipDomain` | `babaclips.com` | Used for new links |
+| `StorageLimitGb` | 200 | Uploads stop here, about $4.60 a month. 0 removes the limit |
+| `FriendLimitGb` | 10 | The same with a friend's key, counting only their own clips |
+
+### Clips folder
+
+The path at the top right of **Storage** in Settings shows where clips are saved. Click it to choose another folder. If you pick a drive, or a folder with other things in it, BabaClips makes its own `BabaClips` folder inside, so your other videos don't end up in the clip list.
+
+BabaClips then asks whether your clips should move too.
+
+- **Move them too** moves every clip and recording, keeping dates, character names and shared links. The storage section shows how far it is. On the same drive it takes a moment. To another drive, each file is copied, compared with the original, and only then deleted from the old folder.
+- **Leave them there** changes nothing in the old folder. The clip list and the storage limit only cover the current folder, so choose the old one again to see those clips.
+
+A move carries on after you close the window. Copying to another drive waits while a game is being captured. If you quit BabaClips or the PC loses power, the move continues the next time you open the window. If a file is open elsewhere, the drive is full, or the new folder has a different file with the same name, that clip stays where it is and Settings says why, with **Try again** and **Leave them there**.
+
+A recording in progress finishes in the old folder, and moves after it ends if you chose to move your clips.
+
+### Storage limit
+
+When the clips folder grows past `FolderLimitGb`, BabaClips makes room by deleting, in this order:
+
+1. The oldest full recordings.
+2. The oldest clips you never shared, if that wasn't enough.
+
+It never deletes trims, shared files, files you've renamed, clips imported from Medal, the newest recording, clips from the last 24 hours, or whatever is open in the clip window. If the list of shared clips can't be read, it deletes nothing. Deleted files don't go to the Recycle Bin, since they'd still take up the space. Each one is noted in `%LOCALAPPDATA%\BabaClips\deleted.log`.
+
+It checks when BabaClips starts, when a clip or recording is saved, when a game closes, when you change the limit, and every 5 minutes during a recording.
+
+## How it works
+
+The same exe runs as three processes, two of them only when needed:
+
+- **Tray** (`BabaClips.exe`): icon, hotkeys and game detection through plain Win32 calls. Windows notifies it when the foreground window changes, so it doesn't poll while idle.
+- **Engine** (`BabaClips.exe engine`): OBS's capture library through [ObsKit.NET](https://github.com/Segergren/ObsKit.NET). It exists only while capturing, so its memory and GPU resources are freed when the game closes, and a crash in it can't take the tray down.
+- **Library** (`BabaClips.exe library`): the clip window. It serves the page in `src/ui` over localhost, protected by a random token, and shows it in its own window through WebView2, the version of Edge that Windows has for other programs. It exits a few seconds after the window closes. The page draws its own title bar and buttons. If WebView2 is missing, the page opens in an Edge window with the usual title bar, and `%LOCALAPPDATA%\BabaClips\window-error.log` says why.
+
+**Quit** in the tray menu ends all three. It saves a recording in progress first, so the icon can stay a little longer. Uploads in progress stop.
+
+The tray sends `clip`, `bookmark`, `record` and `stop` on the engine's stdin, and the engine answers with lines starting with `@`. Everything else goes to `%LOCALAPPDATA%\BabaClips\engine.log`.
+
+Clips and full recordings share one video encoder: NVENC on NVIDIA cards, AMF on AMD, Quick Sync on Intel. With two cards, the one OBS runs on also encodes, so frames don't have to be copied to the other. NVENC gets its frames through system memory if OBS runs on another card. If an encoder doesn't start, the next card's is tried, and the CPU last. If it breaks during a game, capture restarts with the next one, which makes a second file in a full recording. Capture uses Windows Graphics Capture. OBS's game-hook files are never installed, so nothing is injected into games.
+
+## Troubleshooting
+
+- **Clips are black, on a PC with two graphics cards:** choose the other one under **Graphics card** in Settings.
+- **A warning about the video encoder:** the encoder of the graphics card OBS runs on didn't work, so another card or the CPU does it, which costs some speed. Updating the graphics driver is the first thing to try. **Test graphics cards** in the tray menu shows what works.
+- **Clips stutter while the game is smooth:** the GPU is probably at 100%. Cap the game's frame rate a little below its maximum.
+- **Exclusive fullscreen games:** use borderless if the capture is black or frozen.
+- **The clip key does nothing:** look for `Listening for` and `key pressed` lines in **Open log**. Some games, such as League of Legends, switch off Windows hotkeys, so BabaClips also listens through raw keyboard input. That in turn doesn't reach it from games running as administrator.
+- **No voice chat track audio:** per-app audio looks for one of the app's windows, so Discord may not be picked up while it's closed to the tray. Not verified; open its window once if this happens.
+- **Capture stopped with an error:** that game is skipped until you restart it. **Open log** shows why.
+- **Windowed games** are recorded on a canvas the size of the monitor, scaled to fit.
+
+## Testing graphics cards
+
+**Test graphics cards** in the tray menu, when nothing is being captured, records a few seconds of the desktop with every graphics card and encoder in the PC. It takes 10 to 15 seconds for each, then opens a report in Notepad. The videos are deleted, and no sound is recorded. The report has the names and driver versions of the cards, the Windows version, the screen size, and what worked. It has no names, file names or pictures, so it's safe to send. It's kept as `%LOCALAPPDATA%\BabaClips\graphics-test.txt`. Starting a game stops the test.
+
+## What has been tested
+
+Tested on Linux, and with the Windows build and real OBS 33.0.3 files under Wine, using a synthetic video source and the CPU encoder: clips, full recordings, both at once, separate audio tracks (Linux), hotkeys, start and stop with a stand-in game, a full disk, and a hung engine.
+
+Sharing was tested against a local S3-compatible server that checks signatures: upload, limits, error handling and the clip page. The rearranged web copy decodes identically to the original.
+
+On a real PC (RTX 5080), League of Legends has been captured with NVENC and Windows Graphics Capture. The graphics card test there also recorded the desktop with AMF, on the AMD chip in the processor.
+
+Sharing to real AWS works from that PC too. Trims were compared frame by frame with ffmpeg's decode of the original and matched exactly.
+
+**Not tested yet:** games on AMD graphics cards, anything on Intel ones, and laptops with two (only the choice between them, with stand-ins), the clip window's own title bar on a real PC, link previews in chat apps, other games, and long-term anti-cheat behaviour.
+
+## Licence
+
+GPL-2.0, see `LICENSE`, because OBS Studio and ObsKit.NET are. Whoever gets a build of BabaClips must be able to get its source too, so publishing a version puts its source beside it.

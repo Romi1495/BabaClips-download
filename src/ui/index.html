@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BabaClips</title>
+<link rel="icon" href="/app.ico" sizes="16x16 20x20 24x24 32x32 40x40 48x48 64x64 128x128 256x256">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header id="window" hidden>
+  <img src="/app.ico" alt="">
+  <span>BabaClips</span>
+  <button data-does="minimize" tabindex="-1" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg></button>
+  <button data-does="maximize" tabindex="-1"><svg viewBox="0 0 10 10" aria-hidden="true"><path class="fill" d="M.5.5h9v9h-9z"/><path class="back" d="M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2"/></svg></button>
+  <button data-does="close" tabindex="-1" aria-label="Close" title="Close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></button>
+  <i data-does="resize top"></i><i data-does="resize left"></i><i data-does="resize right"></i>
+</header>
+<nav id="shelf" aria-label="Clips">
+  <div id="status" hidden>
+    <i></i>
+    <div role="status"><b></b> <time aria-hidden="true"></time><span></span></div>
+    <button></button>
+  </div>
+  <div id="filters" hidden>
+    <button id="game" popovertarget="game-menu"></button>
+    <button id="kind" popovertarget="kind-menu"></button>
+    <div id="search" role="search">
+      <button id="open-search" aria-label="Search clips" title="Search (Ctrl+F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.5a6 6 0 1012 0a6 6 0 10-12 0M15 15l5 5"/></svg></button>
+      <div>
+        <input id="find" placeholder="Search clips" title="Title, character, game or date" aria-label="Search clips by title, character, game or date" autocomplete="off" spellcheck="false">
+        <p><small role="status"></small></p>
+      </div>
+      <button id="close-search" aria-label="Close search" title="Close (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </div>
+  <div id="game-menu" class="menu" popover role="group" aria-label="Game">
+    <label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.5a6 6 0 1012 0a6 6 0 10-12 0M15 15l5 5"/></svg><input id="find-game" placeholder="Find a game" aria-label="Find a game" autocomplete="off" spellcheck="false"></label>
+    <div></div>
+    <p role="status"></p>
+  </div>
+  <div id="kind-menu" class="menu" popover role="group" aria-label="Recording type"><div></div></div>
+  <div id="list"></div>
+  <div id="no-hits" hidden><p></p><button></button></div>
+  <button id="update" hidden></button>
+  <button id="open-settings" class="plain">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.2 2h3.6l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.8 3.1-2 1.8a7.6 7.6 0 010 2l2 1.8-1.8 3.1-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.6l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.8-3.1 2-1.8a7.6 7.6 0 010-2l-2-1.8 1.8-3.1 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 7.5a3 3 0 100 6 3 3 0 000-6z" transform="translate(0 1.5)"/></svg>
+    Settings
+  </button>
+</nav>
+
+<main id="bench" hidden>
+  <canvas id="glow" width="192" height="108" aria-hidden="true"></canvas>
+  <div id="screen">
+    <p id="making" role="status" hidden></p>
+    <div id="player">
+      <video id="video" playsinline preload="auto"></video>
+      <div id="cue" class="round" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="tri" d="M8 5l11 7-11 7z"/><path class="bars" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></div>
+      <div id="controls">
+        <button id="play" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="tri" d="M8 5l11 7-11 7z"/><path class="bars" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
+        <span id="clock"></span>
+        <div id="position" aria-hidden="true"><i></i></div>
+        <div id="volume">
+          <div>
+            <output aria-hidden="true"></output>
+            <input type="range" min="0" max="1" step="0.01" aria-label="Volume" aria-orientation="vertical">
+          </div>
+          <button id="mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="cone" d="M4.5 9.5v5H8l4.5 4v-13L8 9.5z"/><path class="low" d="M16 9.3a4 4 0 010 5.4"/><path class="high" d="M18.7 6.6a7.8 7.8 0 010 10.8"/><path class="off" d="M16.2 9.7l4.6 4.6M20.8 9.7l-4.6 4.6"/></svg></button>
+        </div>
+        <button id="full"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="enter" d="M4 9V6.5A2.5 2.5 0 016.5 4H9M15 4h2.5A2.5 2.5 0 0120 6.5V9M20 15v2.5a2.5 2.5 0 01-2.5 2.5H15M9 20H6.5A2.5 2.5 0 014 17.5V15"/><path class="leave" d="M9 4v2.5A2.5 2.5 0 016.5 9H4M20 9h-2.5A2.5 2.5 0 0115 6.5V4M15 20v-2.5a2.5 2.5 0 012.5-2.5H20M4 15h2.5A2.5 2.5 0 019 17.5V20"/></svg></button>
+      </div>
+    </div>
+    <p id="unplayable" hidden>This recording wasn't finished properly, so it can't be played here.</p>
+  </div>
+
+  <div id="desk">
+  <div id="heading">
+    <label id="name">
+      <input id="title" maxlength="80" spellcheck="false" autocomplete="off" aria-label="Title">
+    </label>
+    <button id="reset" class="plain" title="Go back to the whole clip" hidden>Undo trim</button>
+    <div id="range" role="group" aria-label="Trim">
+      <button id="set-in" title="Start the trim at this frame (I)">Start here</button>
+      <output id="length" aria-live="off"><b></b><small></small></output>
+      <button id="set-out" title="End the trim at this frame (O)">End here</button>
+    </div>
+  </div>
+
+  <div id="strip">
+    <canvas id="film" aria-hidden="true"></canvas>
+    <div id="cut-left" class="cut"></div>
+    <div id="cut-right" class="cut"></div>
+    <div id="keep"></div>
+    <div id="in" class="handle" role="slider" tabindex="0" aria-label="Trim start"></div>
+    <div id="out" class="handle" role="slider" tabindex="0" aria-label="Trim end"></div>
+    <div id="head"></div>
+    <div id="marks"></div>
+  </div>
+  <div id="overview" hidden title="Drag to move along the recording"><div></div></div>
+  <div id="finish">
+    <div id="file">
+      <button id="reveal" class="plain">Show in folder</button>
+      <button id="unshare" class="plain" hidden>Remove link</button>
+      <button id="delete" class="plain">Delete</button>
+    </div>
+    <div id="bookmarks" role="group" aria-label="Bookmarks" hidden>
+      <button id="last-mark" class="plain" aria-label="Previous bookmark" title="Previous bookmark (Shift+B)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <span role="status"></span>
+      <button id="next-mark" class="plain" aria-label="Next bookmark" title="Next bookmark (B)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button id="trim-mark">Trim around it</button>
+    </div>
+    <div id="keepers">
+      <button id="save">Save trim</button>
+      <button id="share" class="main"><i></i><span>Share</span></button>
+    </div>
+  </div>
+  </div>
+</main>
+
+<section id="empty" class="blank" hidden>
+  <h1>No clips yet</h1>
+  <p></p>
+</section>
+
+<section id="no-match" class="blank" hidden>
+  <h1>Nothing matches</h1>
+  <p></p>
+  <button id="show-all">Show everything</button>
+</section>
+
+<section id="settings" aria-labelledby="settings-title" hidden>
+  <header>
+    <h1 id="settings-title">Settings</h1>
+    <button id="close-settings">Done</button>
+  </header>
+  <div id="options">
+  <div>
+    <section class="group sessions" id="mode" role="radiogroup" aria-labelledby="mode-title">
+    <h2 id="mode-title">What to record</h2>
+    <label>
+      <input type="radio" name="mode" value="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6h12v12h-12zM15.5 10.5l5-3v9l-5-3"/></svg>
+      <b>Clips</b>
+      <span></span>
+    </label>
+    <label>
+      <input type="radio" name="mode" value="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3h11v18L12 16.5 6.5 21z"/></svg>
+      <b>Full recordings with bookmarks</b>
+      <span></span>
+    </label>
+    </section>
+    <section class="group keys">
+    <h2>Keys</h2>
+    <div class="option">
+      <label for="clip-key"></label>
+      <p id="clip-key-note"></p>
+      <button id="clip-key" class="key" data-setting="clipHotkey"></button>
+    </div>
+    <div class="option">
+      <label for="record-key">Start or stop a full recording</label>
+      <button id="record-key" class="key" data-setting="recordHotkey"></button>
+    </div>
+    </section>
+    <section class="group clips">
+    <h2 id="feedback"></h2>
+    <div class="option">
+      <label for="clip-popup">Show a small popup</label>
+      <p>At the top left, over the game. A game in exclusive fullscreen covers it.</p>
+      <input type="checkbox" role="switch" id="clip-popup" data-setting="clipPopup">
+    </div>
+    <div class="option">
+      <label for="clip-sound">Play a sound</label>
+      <p>A lower one plays if it didn't work. Silent while you capture the desktop, so it isn't recorded.</p>
+      <input type="checkbox" role="switch" id="clip-sound" data-setting="clipSound">
+    </div>
+    </section>
+    <section class="group clips">
+    <h2>Clips</h2>
+    <div class="option" id="clip-length">
+      <label for="clip-seconds">Clip length</label>
+      <p>How much of the game each clip reaches back.</p>
+      <button id="clip-seconds" class="pick" data-setting="clipSeconds"></button>
+    </div>
+    <div class="option">
+      <label for="medal">Clips you made with Medal</label>
+      <p id="medal-note" role="status"></p>
+      <button id="medal"></button>
+    </div>
+    <div id="importing" hidden>
+      <div role="progressbar" aria-label="Clips imported from Medal" aria-valuemin="0"><i class="done"></i><i class="failed"></i></div>
+      <p><b></b><span></span></p>
+    </div>
+    <div id="missed" hidden>
+      <p>These posts couldn't be downloaded from Medal. Importing again tries them again.</p>
+      <ul></ul>
+    </div>
+    </section>
+    <section class="group picture">
+    <h2>Picture</h2>
+    <div class="option">
+      <label for="resolution">Resolution</label>
+      <button id="resolution" class="pick" data-setting="maxHeight"></button>
+    </div>
+    <div class="option">
+      <label for="fps">Frame rate</label>
+      <button id="fps" class="pick" data-setting="fps"></button>
+    </div>
+    <div class="option">
+      <label for="quality">Detail</label>
+      <p>More detail keeps fast fights sharp, and makes bigger files.</p>
+      <button id="quality" class="pick" data-setting="quality"></button>
+    </div>
+    <div class="option" id="gpu-option" hidden>
+      <label for="gpu">Graphics card</label>
+      <p>Only change this if your clips are black.</p>
+      <button id="gpu" class="pick" data-setting="gpuIndex"></button>
+    </div>
+    <p id="estimate" role="status"></p>
+    </section>
+    <section class="group sound">
+    <h2>Sound</h2>
+    <div class="option">
+      <label for="microphone">Record your microphone</label>
+      <p>Uses the default microphone in Windows.</p>
+      <input type="checkbox" role="switch" id="microphone" data-setting="microphone">
+    </div>
+    <div class="option">
+      <label for="voice">Record Discord</label>
+      <input type="checkbox" role="switch" id="voice">
+    </div>
+    </section>
+  </div>
+  <div>
+    <section class="group storage">
+    <div class="heading">
+      <h2>Storage</h2>
+      <button id="folder" class="plain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5.2c.5 0 1 .2 1.4.6L12.5 6.5H20a2 2 0 012 2V18a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2z"/></svg><span></span><b></b></button>
+    </div>
+    <div id="move" role="status" hidden>
+      <p></p>
+      <button id="move-retry">Try again</button>
+      <button id="move-stop" class="plain"></button>
+    </div>
+    <div id="usage">
+      <div id="bar" aria-hidden="true"><i class="session"></i><i class="unshared"></i><i class="kept"></i></div>
+      <p id="usage-total"></p>
+      <ul>
+        <li class="session">Full recordings <b></b></li>
+        <li class="unshared">Clips you haven't shared <b></b></li>
+        <li class="kept">Trims and shared, always kept <b></b></li>
+        <li class="imported" hidden>From Medal, not counted <b></b></li>
+      </ul>
+    </div>
+    <div class="option">
+      <label for="folder-limit">Size limit</label>
+      <p id="limit-note"></p>
+      <span class="amount"><input type="number" id="folder-limit" min="0" max="100000" step="50" placeholder="No limit"> GB</span>
+    </div>
+    <div class="option">
+      <label for="keep-days">Also delete full recordings by age</label>
+      <p>Even when there's room left. Shared ones stay.</p>
+      <button id="keep-days" class="pick"></button>
+    </div>
+    </section>
+    <section class="group games">
+    <h2>Games</h2>
+    <p class="lead">BabaClips starts by itself when one of these comes to the front.</p>
+    <ul id="games"></ul>
+    <div class="option">
+      <label for="add-game">Add a game that's open now</label>
+      <button id="add-game" class="pick"></button>
+    </div>
+    <div class="option">
+      <label for="deadlock">Show your hero on Deadlock clips</label>
+      <p>Looks up your matches on deadlock-api.com, a community site. It gets your public Steam ID.</p>
+      <input type="checkbox" role="switch" id="deadlock" data-setting="deadlockNames">
+    </div>
+    </section>
+  </div>
+    <p id="more"><button id="settings-file" class="plain">Open the settings file</button> <span id="version"></span></p>
+  </div>
+</section>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2>
+  <p></p>
+  <div id="choice" hidden>
+    <fieldset aria-label="Which clips to import"></fieldset>
+    <label for="longest-range">Longest video to import</label>
+    <output for="longest-range"></output>
+    <input type="range" id="longest-range" min="0" step="1">
+    <strong role="status"></strong>
+    <p id="online-note" hidden></p>
+    <label class="tick" id="take-out"><input type="checkbox"><span></span></label>
+  </div>
+  <form method="dialog"><button value="no" autofocus>Cancel</button><button value="other"></button><button value="yes" class="danger"></button></form>
+</dialog>
+<div id="notice" role="status" hidden><span></span><button class="plain" hidden></button></div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

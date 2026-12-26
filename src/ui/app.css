@@ -1,0 +1,556 @@
+/* Nord, https://www.nordtheme.com. The names below say what a colour is for; change them here only. */
+:root {
+  color-scheme: dark;
+  --nord0: #2e3440; --nord1: #3b4252; --nord2: #434c5e; --nord3: #4c566a;
+  --nord4: #d8dee9; --nord5: #e5e9f0; --nord6: #eceff4;
+  --nord7: #8fbcbb; --nord8: #88c0d0; --nord9: #81a1c1; --nord10: #5e81ac;
+  --nord11: #bf616a; --nord12: #d08770; --nord13: #ebcb8b; --nord14: #a3be8c; --nord15: #b48ead;
+
+  /* Surfaces, darkest at the back. Nord has nothing darker than nord0, so the list uses a deeper
+     shade of it to stand clearly apart from the panels. */
+  --shelf: #242933;
+  --room: var(--nord0);
+  --panel: var(--nord1);
+  --raised: var(--nord2);
+  --edge: var(--nord3);
+
+  /* Black shadows only, as on the website. Bigger means closer to you. */
+  --lift: 0 .125rem .5rem #0004;
+  --float: 0 .75rem 2.5rem #0008;
+
+  --ink: var(--nord6);
+  --soft: var(--nord4);
+  --dark: var(--nord0);     /* text on bright colours */
+
+  /* One job each */
+  --next: var(--nord8);     /* the main thing to do */
+  --trim: var(--nord13);    /* trimming */
+  --play: var(--nord9);
+  --on: var(--nord14);      /* shared, switched on, ready */
+  --session: var(--nord15); /* full recordings, and the bookmarks in them */
+  --danger: color-mix(in srgb, var(--nord11) 72%, white);
+  --live: var(--nord11);    /* recording right now */
+  --figures: "Bahnschrift", "DIN Alternate", "Inter", sans-serif;
+  --text: "Segoe UI Variable Text", "Segoe UI", "Inter", sans-serif;
+
+  --shelf-width: 20rem;
+  --bar: 0rem;              /* height of our own title bar, when there is one */
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html, body { height: 100% }
+body { margin: 0; display: grid; grid-template-columns: var(--shelf-width) minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); background: var(--room); color: var(--ink); font: 14px/1.4 var(--text); overflow: hidden; user-select: none }
+
+button, select, input { font: inherit; color: inherit }
+button { height: 2.25rem; padding: 0 .875rem; border: 0; border-radius: 6px; background: var(--raised); white-space: nowrap; transition: background-color .12s, color .12s, filter .12s }
+button:hover:not(:disabled) { background: var(--edge) }
+button:active:not(:disabled) { filter: brightness(.88) } /* the dip after a click is in app.js */
+button:disabled { opacity: .4 }
+button.plain { background: none; color: var(--soft); padding: 0 .625rem }
+button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised) }
+:focus-visible { outline: 2px solid var(--next); outline-offset: 2px }
+
+/* ---- title bar ---- */
+
+/* Only in our own window, which has none. In a browser window this stays hidden. */
+:root.framed { --bar: 2.25rem }
+#window { grid-area: 1 / 1 / 2 / -1; display: flex; align-items: center; background: linear-gradient(to right, var(--shelf) var(--shelf-width), transparent 0); app-region: drag }
+#window img { width: 1.25rem; height: 1.25rem; margin: 0 .5rem 0 .875rem; border-radius: 3px }
+#window span { flex: 1; font-weight: 600; font-size: .8125rem }
+#window button { display: grid; place-items: center; width: 2.875rem; height: 100%; padding: 0; border-radius: 0; background: none; color: var(--ink); app-region: no-drag }
+#window button[data-does=minimize]:hover { background: var(--nord13); color: var(--dark) }
+#window button[data-does=maximize]:hover { background: var(--nord14); color: var(--dark) }
+#window button[data-does=close]:hover { background: var(--nord11); color: var(--ink) }
+#window svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; overflow: visible }
+#window .back, .maximized #window .fill { display: none }
+.maximized #window .back { display: inline }
+/* The page covers the edge that Windows would resize by, so these stand in for it. */
+#window i { position: fixed; z-index: 3; top: 0; height: 5px; app-region: no-drag }
+#window i[data-does$=top] { left: 0; right: 0; cursor: ns-resize }
+#window i[data-does$=left] { left: 0; width: 10px; cursor: nwse-resize }
+#window i[data-does$=right] { right: 0; width: 10px; cursor: nesw-resize }
+.maximized #window i { display: none }
+
+/* ---- shelf ---- */
+
+/* What's happening right now */
+#status { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; margin: .75rem .75rem 0; padding: .5rem .5rem .5rem .75rem; border-radius: 6px; background: var(--panel) }
+#status i { flex: none; width: .625rem; height: .625rem; border-radius: 50%; background: var(--edge) }
+#status div { flex: 1; min-width: 0; line-height: 1.3 }
+#status b { font-weight: 600 }
+#status span { display: block; font-size: .75rem; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#status time { margin-left: .25rem; font: .9375rem/1 var(--figures); font-variant-numeric: tabular-nums }
+#status button { height: 1.75rem; padding: 0 .625rem; font-size: .8125rem }
+#status.ready i { background: var(--on) }
+#status.starting i, #status.stopping i { background: var(--trim) }
+#status.recording, #status.finishing { background: color-mix(in srgb, var(--live) 34%, var(--shelf)); box-shadow: inset 0 0 0 1px var(--live) }
+#status.recording span, #status.finishing span { color: var(--ink) }
+#status.recording i, #status.finishing i { background: var(--live); box-shadow: 0 0 0 2px var(--ink); border-radius: 50% }
+#status.recording i { animation: live 2s ease-in-out infinite }
+#status.recording button { background: var(--ink); color: var(--dark); font-weight: 600 }
+@keyframes live { 50% { opacity: .35 } }
+
+#shelf { grid-row: 2; position: relative; z-index: 1; /* above the shadows next to it */ background: var(--shelf); display: flex; flex-direction: column; min-height: 0 }
+/* --tone is the colour of the game or type, the same as its tag in the list. */
+#filters { --glass: 2.25rem; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) var(--glass); gap: .375rem; margin: .75rem .75rem 0 }
+#filters > button { position: relative; display: flex; align-items: center; gap: .375rem; min-width: 0; height: 3.25rem; padding: 0 .375rem; border-radius: 9px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--edge); text-align: left; line-height: 1.25 }
+#filters > button:hover { background: var(--raised) }
+#filters .picked { background: color-mix(in srgb, var(--tone) 20%, var(--panel)); box-shadow: inset 0 0 0 1px var(--tone) }
+#filters .picked:hover { background: color-mix(in srgb, var(--tone) 28%, var(--panel)) }
+#filters .open, .pick.open { box-shadow: inset 0 0 0 2px var(--next) }
+#filters span { flex: 1; min-width: 0 }
+#filters b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+#filters small { font-size: .75rem; color: var(--soft); font-variant-numeric: tabular-nums }
+:is(#filters, .menu, .pick, .badge) svg { flex: none; width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+:is(#filters > button, .pick) > svg { width: 1rem; height: 1rem; color: var(--soft) }
+#filters > button > svg { position: absolute; right: .375rem; bottom: .5rem }
+/* The magnifying glass. It grows leftwards over the two filters, with the glass on its moving edge. */
+#filters > button { transition: background-color .12s, opacity .2s }
+.searching > button { opacity: 0 }
+#search { position: absolute; inset: 0 0 0 auto; display: flex; width: var(--glass); border-radius: 9px; overflow: hidden; background: var(--panel); box-shadow: inset 0 0 0 1px var(--edge); transition: width .22s cubic-bezier(.2, .8, .3, 1), background-color .12s }
+#search:has(#open-search:hover) { background: var(--raised) }
+#search:has(#open-search:focus-visible) { box-shadow: inset 0 0 0 2px var(--next) }
+#filters.searching > #search { width: 100%; background: var(--room); box-shadow: inset 0 0 0 1px var(--edge) }
+#filters.searching > #search:focus-within { box-shadow: inset 0 0 0 2px var(--next) }
+#search > button { flex: none; display: grid; place-items: center; width: 2rem; height: 100%; padding: 0; border-radius: 0; background: none; color: var(--soft) }
+#search > #open-search { width: var(--glass); outline: 0 }
+#search > button:hover { color: var(--ink) }
+#filters.searching #open-search { color: var(--next) }
+/* Unseen but still laid out while closed, and out of reach of Tab. */
+#search > :not(#open-search) { visibility: hidden; opacity: 0; transition: opacity .12s, visibility 0s .12s }
+#filters.searching > #search > * { visibility: visible; opacity: 1; transition: opacity .2s .06s, color .12s }
+#search > div { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: .125rem; min-width: 0 }
+#find { width: 100%; height: 1.375rem; padding: 0; border: 0; outline: 0; background: none; font-weight: 600; user-select: text }
+#find::placeholder { color: var(--soft); opacity: 1; font-weight: 400 }
+#search p { display: flex; align-items: center; gap: .375rem; min-width: 0; height: 1.125rem; margin: 0 }
+#search small { flex: none }
+/* A filter that's on, and still counts */
+#search p button { flex: 0 1 auto; display: flex; align-items: center; gap: .125rem; min-width: 0; height: 1.125rem; padding: 0 .1875rem 0 .375rem; border-radius: 4px; background: color-mix(in srgb, var(--tone) 20%, var(--panel)); box-shadow: inset 0 0 0 1px var(--tone); font-size: .75rem; line-height: 1 }
+#search p button:hover { background: color-mix(in srgb, var(--tone) 40%, var(--panel)) }
+#search p span { overflow: hidden; text-overflow: ellipsis; line-height: 1.4 }
+#search p svg { width: .75rem; height: .75rem }
+#no-hits { flex: 1000; padding: 1rem 1.25rem; color: var(--soft); overflow-wrap: anywhere }
+#no-hits p { margin: 0 0 .75rem }
+#no-hits button { color: var(--ink) }
+#shelf:has(#no-hits:not([hidden])) #list { display: none }
+.badge { flex: none; display: grid; place-items: center; width: 1.875rem; height: 1.875rem; border-radius: 7px; background: var(--tone); color: var(--dark); font: 700 .8125rem/1 var(--text) }
+.badge svg { width: 1.25rem; height: 1.25rem }
+.badge.all { background: var(--edge); color: var(--ink) }
+.badge.kind { border-radius: 50%; background: color-mix(in srgb, var(--tone) 20%, var(--room)); color: var(--tone) }
+
+.menu { position: fixed; inset: var(--top) auto auto .75rem; width: calc(var(--shelf-width) - 1.5rem); max-height: calc(100% - var(--top) - .75rem); margin: 0; padding: .375rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: var(--float) }
+.menu:popover-open { display: flex; flex-direction: column }
+.menu > div { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+.menu button { display: flex; align-items: center; gap: .75rem; width: 100%; height: 2.75rem; padding: 0 .625rem 0 .4375rem; border-radius: 7px; background: none; text-align: left; font-size: .9375rem }
+.menu button:hover { background: var(--raised) }
+.menu button[aria-current=true] { background: color-mix(in srgb, var(--tone) 26%, var(--panel)) }
+.menu button:focus-visible { outline-offset: -2px }
+.menu span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.menu small { font-size: .8125rem; color: var(--soft); font-variant-numeric: tabular-nums }
+.menu .none > :is(.badge, span) { opacity: .5 }
+#kind-menu button { height: 3.125rem }
+.find { flex: none; display: flex; align-items: center; gap: .625rem; height: 2.375rem; margin-bottom: .375rem; padding: 0 .625rem; border-radius: 7px; background: var(--room); color: var(--soft) }
+.find:focus-within { box-shadow: inset 0 0 0 2px var(--next) }
+.find input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); user-select: text }
+.find input::placeholder { color: var(--soft); opacity: 1 }
+.menu p { margin: .5rem .625rem .625rem; color: var(--soft) }
+.menu p:empty { display: none }
+/* The same menu for a setting. It hangs from its button, or stands on it where there's more room above. */
+.pick-menu { position-area: bottom span-left; position-try-fallbacks: flip-block; inset: auto; width: max-content; min-width: anchor-size(width); max-width: 24rem; max-height: min(22rem, 50vh - 3rem); margin: .375rem 0 }
+.pick-menu button { height: 2.5rem; padding-left: .75rem; font-size: .875rem }
+.pick-menu button:has(.badge) { height: 2.75rem; padding-left: .4375rem }
+/* In narrower windows they're one above the other, so each is a single line. */
+@media (max-width: 1100px) {
+  #filters { gap: .375rem }
+  #filters { --glass: 2rem }
+  #filters > button { height: 2.5rem }
+  #filters > button > svg { position: static }
+  #filters > button > span { display: flex; align-items: baseline; gap: .5rem }
+  #filters b { flex: 1 }
+  #filters > button small { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } /* the name matters more */
+  #kind { grid-row: 2 }
+  #search > div { gap: .375rem }
+  #search p { flex-wrap: wrap; gap: .25rem .375rem; height: auto }
+  .menu button { gap: .5rem }
+}
+@media (max-width: 900px) {
+  #filters > button small { display: none }
+  #search > div, #search p { gap: .125rem .25rem } /* the longest names take three lines */
+}
+#list { flex: 1; overflow-y: auto; padding: .25rem .5rem 1rem; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+#list h2 { margin: 1rem .5rem .375rem; font: 600 .8125rem var(--text); color: var(--soft) }
+.clip { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: .75rem; width: 100%; height: auto; padding: .375rem; background: none; text-align: left; white-space: normal }
+.clip:hover:not(:disabled) { background: var(--panel) }
+.clip[aria-current=true], .clip[aria-current=true]:hover:not(:disabled) { background: var(--raised); box-shadow: inset 0 0 0 2px var(--game), var(--lift) }
+.clip .still { position: relative; aspect-ratio: 16 / 9; border-radius: 3px; overflow: hidden; background: var(--edge) }
+.clip img { display: block; width: 100%; height: 100%; object-fit: cover }
+.clip .time { position: absolute; right: 3px; bottom: 3px; padding: 0 .25rem; border-radius: 2px; background: color-mix(in srgb, var(--nord0) 85%, transparent); font: .6875rem/1.4 var(--figures) }
+.clip .about { display: grid; gap: .3125rem; min-width: 0 }
+.clip .about > span { display: flex; align-items: center; gap: .375rem; min-width: 0 }
+.clip b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums }
+.clip em { flex: none; padding: .0625rem .375rem; border-radius: 3px; font: 600 .6875rem/1.4 var(--text) }
+/* Outlined, so it can't be mistaken for the filled tags that say what kind of file it is. */
+.clip .about > span:last-child:not(:first-child) { flex-wrap: wrap }
+.clip .score { font-size: .8125rem; font-variant-numeric: tabular-nums }
+.clip .who { min-width: 0; color: var(--soft); font-size: .8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.clip time { flex: none; color: var(--soft); font-size: .75rem; font-variant-numeric: tabular-nums }
+.clip .marks { flex: none; display: flex; align-items: center; gap: .1875rem; color: var(--session); font-size: .8125rem; font-weight: 600; font-variant-numeric: tabular-nums }
+.clip .marks svg { width: 1rem; height: 1rem; fill: currentColor; stroke: none }
+.clip em.game { flex: 0 1 auto; min-width: 0; margin-left: auto; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--game) 55%, transparent); color: var(--game); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.clip em.shared { background: var(--on); color: var(--dark) }
+.clip em.session { background: var(--session); color: var(--dark) }
+.clip em.trim { background: var(--trim); color: var(--dark) }
+
+/* ---- bench ---- */
+#bench { grid-area: 2 / 2; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0 }
+/* Three rows, all as wide as the picture: the title and trimming, the filmstrip, and what to do with the file. */
+#desk { container-type: inline-size; padding: 0 max(1.25rem, (100% - max(var(--picture, 100%), 51rem)) / 2) 1rem; background: linear-gradient(#0000, color-mix(in srgb, var(--panel) 55%, transparent) 4.5rem) }
+/* The clip's colours, painted by app.js. They get weaker behind the controls, so text stays readable. */
+#glow { position: fixed; z-index: -1; top: 0; right: 0; bottom: 0; left: var(--shelf-width); width: calc(100% - var(--shelf-width)); height: 100%; opacity: .35; mask: linear-gradient(#000 35%, #0004) }
+#screen { container-type: size; position: relative; display: grid; place-items: center; min-height: 0; margin: 1rem 1.25rem }
+.framed #screen { margin-top: .25rem }
+/* Exactly as big as the picture, so the corners and shadow are the picture's own. --w and --h come from the clip. */
+#player { container-type: inline-size; position: relative; display: grid; place-items: center; width: min(100cqw, 100cqh * var(--w, 16) / var(--h, 9)); aspect-ratio: var(--w, 16) / var(--h, 9); border-radius: 10px; box-shadow: var(--float) }
+#video { grid-area: 1 / 1; width: 100%; height: 100%; border-radius: inherit; background: #000 }
+#screen:fullscreen { background: #000 }
+#screen:fullscreen #player { border-radius: 0; box-shadow: none }
+#unplayable { position: absolute; max-width: 24rem; text-align: center; color: var(--soft) }
+
+/* Over the picture for a moment after a click on it. app.js fades it in and out. */
+#cue { grid-area: 1 / 1; z-index: 1; width: 5rem; height: 5rem; background: color-mix(in srgb, var(--next) 85%, transparent); box-shadow: var(--float); opacity: 0; pointer-events: none }
+#cue svg { width: 2.75rem }
+#making { position: absolute; z-index: 1; margin: 0; padding: .5rem 1rem; border-radius: 9px; background: color-mix(in srgb, var(--room) 85%, transparent); font-variant-numeric: tabular-nums; pointer-events: none }
+
+/* On the picture, as on the clip page. app.js decides when they show. Between them the picture still takes the clicks. */
+#controls { position: absolute; inset: auto 0 0; display: flex; align-items: center; gap: .25rem; padding: 2.5rem .625rem .375rem; border-radius: inherit; background: linear-gradient(#0000, #000c); pointer-events: none; transition: opacity .2s }
+.idle #controls { opacity: 0 }
+.idle:has(#play.on) { cursor: none }
+#screen:not(.idle) #controls > * { pointer-events: auto }
+#controls button { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; background: none; color: var(--ink) }
+#controls button:hover { background: #fff3 }
+#controls :focus-visible { outline-offset: -2px }
+#controls svg { width: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
+#controls :is(.tri, .bars, .cone) { fill: currentColor }
+#controls .bars { stroke: none }
+#play:not(.on) .bars, #play.on .tri, :fullscreen .enter, #screen:not(:fullscreen) .leave { display: none }
+#controls #clock { margin: 0 .25rem; pointer-events: none; white-space: nowrap; font: 1rem var(--figures); font-variant-numeric: tabular-nums; color: var(--soft) }
+#clock b { font-weight: 400; color: var(--ink) }
+/* --at is how far along the knob is, 0 to 1. The filled part ends under the middle of the knob. */
+#position { --run: calc(6px + (100% - 12px) * var(--at)); position: relative; flex: 1; height: 2.5rem; margin: 0 .5rem; cursor: pointer; touch-action: none }
+#position i { position: absolute; inset: calc(50% - 2px) 0; border-radius: 4px; background: linear-gradient(to right, var(--play) var(--run), #fff4 0) }
+#position::after { content: ""; position: absolute; top: calc(50% - 6px); left: calc(var(--run) - 6px); width: 12px; height: 12px; border-radius: 50%; background: var(--ink); box-shadow: var(--lift); transition: scale .12s }
+#position:hover::after { scale: 1.2 }
+:fullscreen #controls { padding-inline: 1.25rem; padding-bottom: .75rem }
+/* The volume slider stands above the speaker. Its padding reaches the button, so the pointer never leaves it on the way. */
+#volume { position: relative }
+#volume > div { position: absolute; bottom: 100%; left: 0; width: 100%; padding-bottom: .375rem; visibility: hidden; opacity: 0; translate: 0 .375rem; transition: opacity .15s, translate .15s, visibility .15s }
+#volume:is(:hover, :active, :has(:focus-visible)) > div { visibility: visible; opacity: 1; translate: 0 }
+#volume > div::before { content: ""; position: absolute; inset: 0 0 .375rem; border-radius: 10px; background: color-mix(in srgb, var(--shelf) 95%, transparent); box-shadow: var(--lift) }
+#volume output { position: relative; display: block; padding-top: .5rem; text-align: center; font-size: .6875rem; font-variant-numeric: tabular-nums }
+#mute .off, #volume.quiet .high, #volume.silent :is(.low, .high) { display: none }
+#volume.silent .off { display: inline }
+@container (max-width: 24rem) { #clock span { display: none } }
+@container (max-width: 17rem) {
+  #position { display: none }
+  #controls #clock { margin-right: auto }
+}
+@container (max-height: 9rem) { #volume > div { display: none } } /* no room above the speaker, which still mutes */
+
+/* A heading you can edit. It only looks like a field when you point at it or type. The background behind it is as long
+   as the text, strongest there, and fades out on every side, so it has no edge. */
+#name { --fade: min(9rem, 15cqw); position: relative; display: block; width: fit-content; max-width: calc(100% + 1.25rem); height: 2.75rem; margin-left: -1.25rem; cursor: text }
+#name::before { content: ""; position: absolute; inset: -.25rem 0; background: linear-gradient(to right, #fff0, #ffffff14 1.5rem calc(100% - var(--fade)), #fff0); mask: linear-gradient(#0000, #000 35% 65%, #0000); opacity: 0; transition: opacity .15s }
+#name:hover::before { opacity: .6 }
+#name:focus-within::before { opacity: 1 }
+#heading[hidden] ~ #finish { padding-top: .875rem }
+#title { position: relative; field-sizing: content; min-width: min(20rem, 100%); max-width: 100%; height: 100%; padding: 0 var(--fade) 0 1.25rem; border: 0; outline: 0; background: none; caret-color: var(--next); font-size: 1.5rem; font-weight: 700; text-overflow: ellipsis; user-select: text }
+#title::placeholder { color: var(--ink); opacity: .85 }
+
+#heading { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .5rem; padding-bottom: .9375rem }
+.round { background: var(--play); color: var(--dark); width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; display: grid; place-items: center }
+.round svg { width: 1.375rem; fill: currentColor }
+.round .bars, .round.on .tri { display: none }
+.round.on .bars { display: inline }
+/* One control: where the trim starts, how long it is, where it ends. */
+#range { display: grid; grid-template-columns: 1fr auto 1fr; height: 2.75rem; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--trim) }
+#range button { height: 100%; background: none; color: var(--trim) }
+#set-in { border-radius: 9px 0 0 9px }
+#set-out { border-radius: 0 9px 9px 0 }
+#range button:hover { background: color-mix(in srgb, var(--trim) 18%, transparent) }
+#reset { grid-column: 2 }
+#range { grid-column: 3 }
+#length { display: flex; flex-direction: column; justify-content: center; gap: .125rem; min-width: 7rem; border-inline: 1px solid color-mix(in srgb, var(--trim) 45%, transparent); text-align: center; color: var(--trim) }
+#length b { font: 1.25rem/1 var(--figures); font-variant-numeric: tabular-nums }
+#length small { font-size: .6875rem; line-height: 1.1; color: var(--soft) }
+#length.whole b { color: var(--ink) }
+/* The volume and the longest Medal clip. The first one stands upright. */
+:is(#volume input, #longest-range) { --knob: .875rem; --fill: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--at)); appearance: none; margin: 0; background: none; cursor: pointer }
+#longest-range { height: 2.25rem }
+#volume input { position: relative; display: block; width: 100%; height: min(7rem, 100cqh - 6rem); margin: .25rem 0 .5rem; writing-mode: vertical-lr; direction: rtl }
+:is(#volume input, #longest-range)::-webkit-slider-runnable-track { border-radius: 1rem }
+#longest-range::-webkit-slider-runnable-track { height: .375rem; background: linear-gradient(to right, var(--play) var(--fill), var(--edge) 0) }
+#volume input::-webkit-slider-runnable-track { width: .375rem; background: linear-gradient(to top, var(--play) var(--fill), #fff3 0) }
+:is(#volume input, #longest-range)::-webkit-slider-thumb { appearance: none; width: var(--knob); height: var(--knob); border-radius: 50%; background: var(--ink); box-shadow: var(--lift); transition: scale .12s }
+#longest-range::-webkit-slider-thumb { margin-top: -.25rem }
+#volume input::-webkit-slider-thumb { margin-left: -.25rem }
+:is(#volume input, #longest-range):hover::-webkit-slider-thumb { scale: 1.15 }
+:is(#volume input, #longest-range):active::-webkit-slider-thumb { scale: 1.3 }
+#longest-range:focus-visible { outline-offset: -.375rem; border-radius: 1rem }
+
+/* ---- filmstrip ---- */
+/* The handles need room beside the frames, and the track behind them fills it, so the row is as wide as the others. */
+#desk { --strip: 5.5rem }
+#strip { position: relative; height: var(--strip); margin: 0 .75rem 1.5rem; touch-action: none; cursor: pointer }
+#strip::before { content: ""; position: absolute; inset: -3px -.75rem; border-radius: 6px; background: var(--shelf); box-shadow: var(--lift) }
+#film { position: absolute; inset: 0; width: 100%; height: 100% }
+.cut { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--nord0) 78%, transparent); pointer-events: none }
+#cut-left { left: 0 }
+#cut-right { right: 0 }
+#keep { position: absolute; top: -3px; bottom: -3px; border-block: 3px solid var(--trim); pointer-events: none }
+.handle { position: absolute; top: -3px; bottom: -3px; width: .75rem; background: var(--trim); cursor: ew-resize; touch-action: none }
+.handle::before { content: ""; position: absolute; inset: 0 -.375rem }
+.handle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 1.5rem; margin: -.75rem 0 0 -1px; background: var(--dark) }
+#in { transform: translateX(-100%); border-radius: 6px 0 0 6px }
+#out { border-radius: 0 6px 6px 0 }
+/* In front of the bookmarks, so it's never lost on one. */
+#head { position: absolute; z-index: 2; top: -5px; bottom: -9px; width: 5px; margin-left: -2.5px; border-radius: 5px; background: var(--ink); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--shelf) 85%, transparent), var(--lift); pointer-events: none }
+/* Bookmarks: a paw above the strip that you can click, and a line through it that you can't. */
+#strip.marked { margin-top: 1.625rem }
+#marks { position: absolute; inset: 0; pointer-events: none }
+#marks button { position: absolute; top: -1.5rem; width: 1.25rem; height: 1.375rem; margin-left: -.625rem; padding: 0; border-radius: 3px; background: none !important; color: var(--session); pointer-events: auto }
+#marks button::after { content: ""; position: absolute; left: 50%; top: 1.25rem; width: 2px; height: calc(var(--strip) + .25rem); margin-left: -1px; background: currentColor; box-shadow: 0 0 0 1px color-mix(in srgb, var(--nord0) 60%, transparent); pointer-events: none }
+#marks button:focus-visible { outline-offset: -2px }
+#marks svg { position: absolute; top: -.125rem; left: -.0625rem; width: 1.375rem; height: 1.375rem; fill: currentColor; stroke: var(--room); stroke-width: 3; stroke-linejoin: round; paint-order: stroke; transition: scale .12s; transform-origin: bottom }
+#marks button:is(:hover, .on) { z-index: 1 }
+#marks button:is(:hover, .on) svg { scale: 1.2 }
+#marks .on svg { stroke: var(--ink) }
+#bookmarks { grid-column: 2; display: flex; align-items: center; height: 2.25rem; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--session) }
+#bookmarks span { min-width: 8rem; text-align: center; color: color-mix(in srgb, var(--session) 65%, white); font-weight: 600; font-variant-numeric: tabular-nums }
+#bookmarks .plain { display: grid; place-items: center; width: 2.25rem; height: 100%; padding: 0; border-radius: 9px }
+#bookmarks svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+#trim-mark { height: 100%; border-radius: 0 9px 9px 0; border-left: 1px solid color-mix(in srgb, var(--session) 60%, transparent); background: none; color: var(--ink) }
+#trim-mark:hover:not(:disabled) { background: color-mix(in srgb, var(--session) 28%, transparent) }
+#overview { height: .5rem; margin: -1rem 0 .5rem; border-radius: 4px; background: var(--shelf); touch-action: none }
+#overview div { height: 100%; min-width: 1.5rem; border-radius: 4px; background: var(--edge); cursor: grab }
+
+/* ---- finish ---- */
+#finish { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: .625rem .5rem }
+#file, #keepers { display: flex; align-items: center; gap: .5rem }
+#file { grid-column: 1; margin-left: -.625rem } /* their words line up with the edge, not their unseen boxes */
+#keepers { grid-column: 3; justify-content: flex-end }
+#share { flex: none; position: relative; min-width: 8.5rem; overflow: hidden; background: var(--next); color: var(--dark); font-weight: 600 }
+#share:hover:not(:disabled) { background: color-mix(in srgb, var(--next) 82%, white) }
+#share.linked, #share.linked:hover { background: var(--on); color: var(--dark) }
+#share.linked:hover { background: color-mix(in srgb, var(--on) 82%, white) }
+#share:not(:disabled), #save:not(:disabled), .round { box-shadow: var(--lift) }
+#save:not(:disabled) { background: var(--trim); color: var(--dark); font-weight: 600 }
+#save:hover:not(:disabled) { background: color-mix(in srgb, var(--trim) 80%, white) }
+#delete, #unshare { color: color-mix(in srgb, var(--danger) 80%, white) } /* lighter, because a bright clip shines through here */
+#delete:hover:not(:disabled), #unshare:hover:not(:disabled) { background: var(--nord11); color: var(--ink) }
+#share.busy { background: var(--raised); color: var(--ink); opacity: 1 }
+#share i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--edge); transition: width .2s }
+#share span { position: relative }
+#share.copied span { display: inline-block; animation: arrive .2s ease-out }
+@keyframes arrive { from { opacity: 0; transform: translateY(.375rem) } }
+
+.blank { grid-area: 2 / 2; align-self: center; justify-self: center; max-width: 26rem; padding: 2rem }
+.blank h1 { margin: 0 0 .5rem; font: 1.75rem/1.2 var(--figures) }
+.blank p { margin: 0; color: var(--soft) }
+.blank button { margin-top: 1rem }
+
+#notice { position: fixed; z-index: 2; left: calc(50% + var(--shelf-width) / 2); top: calc(var(--bar) + 1.25rem); transform: translateX(-50%); display: flex; align-items: center; gap: .5rem; max-width: 34rem; padding: .625rem 1rem; border-radius: 6px; background: var(--nord6); color: var(--nord0); box-shadow: 0 6px 24px #0006; user-select: text }
+#notice button { height: 1.75rem; color: var(--nord0); font-weight: 600; background: color-mix(in srgb, var(--nord0) 12%, transparent) }
+#notice button:hover { color: var(--nord0); background: color-mix(in srgb, var(--nord0) 22%, transparent) }
+
+@media (max-width: 1100px) {
+  :root { --shelf-width: 16rem }
+  .clip { grid-template-columns: 4.5rem minmax(0, 1fr); gap: .5rem }
+  #filters { grid-template-columns: minmax(0, 1fr) var(--glass) }
+}
+@media (max-width: 900px) {
+  :root { --shelf-width: 14rem }
+  .clip { grid-template-columns: 3.5rem minmax(0, 1fr) }
+}
+/* These go by the width of the rows, because the picture can be narrower than the window. */
+@container (max-width: 50.99rem) { /* less than the narrowest the padding allows, so wrapping can't change the width back */
+  #finish { grid-template-columns: 1fr auto }
+  #keepers { grid-column: 2 }
+  #bookmarks { grid-area: 1 / 1 / auto / -1; justify-self: center } /* a row of its own, still in the middle */
+}
+@container (max-width: 42rem) { /* the title gets a row of its own */
+  #heading { grid-template-columns: minmax(0, 1fr) auto }
+  #name { grid-area: 1 / 1 / auto / -1 }
+  #reset { grid-area: 2 / 1; justify-self: end }
+  #range { grid-area: 2 / 2 }
+}
+@container (max-width: 34rem) {
+  #range { grid-area: 2 / 1 / auto / -1 }
+  #range button { padding: 0 .5rem }
+  #name { grid-column: 1 }
+  #reset { grid-area: 1 / 2 }
+  #length { min-width: 5rem }
+  #keepers { grid-column: 1 / -1 }
+  #keepers button { flex: 1; min-width: 0 }
+  #bookmarks { width: 100% }
+  #bookmarks span { flex: 1; min-width: 0 }
+  #bookmarks .plain { width: 1.75rem }
+  #trim-mark { padding: 0 .625rem }
+}
+@media (max-height: 560px) {
+  #desk { --strip: 2.5rem; padding-bottom: .5rem }
+  #name { height: 2.25rem }
+  #title { font-size: 1.1875rem }
+  #heading { row-gap: .25rem; padding-bottom: .5625rem }
+  #range { height: 2.25rem }
+  #length b { font-size: 1rem }
+  #finish { row-gap: .25rem }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important } }
+
+/* ---- settings ---- */
+#update { margin: .5rem .5rem 0; min-height: 2.5rem; background: var(--on); color: var(--dark); font-weight: 600 }
+#update:hover:not(:disabled) { background: var(--on); filter: brightness(1.1) }
+#update:disabled { background: var(--panel); color: var(--soft); opacity: 1 }
+#open-settings { display: flex; align-items: center; gap: .625rem; margin: .5rem; height: 2.5rem; color: var(--ink) }
+#open-settings svg { width: 1.25rem; height: 1.25rem; fill: var(--next) }
+#open-settings:hover:not(:disabled) { background: var(--panel) }
+#open-settings[aria-current=true] { background: var(--raised); color: var(--ink) }
+#settings { grid-area: 2 / 2; container-type: inline-size; scrollbar-gutter: stable both-edges; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+#settings header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; max-width: 46rem; margin: 0 auto; padding: 1.25rem 1.5rem .75rem; background: var(--room) }
+#settings h1 { margin: 0; font: 1.75rem/1.2 var(--figures) }
+/* In the middle of the space beside the list. Two columns once each is wide enough for a label and its control. */
+#options { max-width: 46rem; margin: 0 auto; padding: 0 1.5rem 2.5rem }
+@container (min-width: 62rem) {
+  #settings header, #options { max-width: 82rem }
+  #options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; align-items: start }
+  #more { grid-column: 1 / -1 }
+}
+.group { box-shadow: var(--lift); margin-bottom: 1rem; padding: 1rem 1.25rem .375rem; border-radius: 8px; background: var(--panel) }
+.group h2 { color: var(--tone); margin: 0 0 .125rem; font: 1.1875rem var(--figures) }
+.group.keys { --tone: var(--nord8) }
+.group.clips { --tone: var(--nord13) }
+.group.picture { --tone: var(--nord12) }
+.group.sessions { --tone: var(--nord15) }
+.group.storage { --tone: var(--nord9) }
+.group.sound { --tone: var(--nord14) }
+.group.games { --tone: var(--nord7) }
+#mode { padding-bottom: 1rem }
+#mode label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 .75rem; margin-top: .625rem; padding: .75rem .875rem; border-radius: 9px; background: var(--room); box-shadow: inset 0 0 0 1px var(--edge); transition: background-color .12s }
+#mode label:hover { background: var(--raised) }
+#mode label:has(:checked) { background: color-mix(in srgb, var(--tone) 18%, var(--room)); box-shadow: inset 0 0 0 2px var(--tone) }
+#mode label:has(:focus-visible) { outline: 2px solid var(--next); outline-offset: 2px }
+#mode label:first-of-type { --tone: var(--play) }
+#mode svg { grid-row: 1 / span 2; width: 1.75rem; height: 1.75rem; fill: none; stroke: var(--tone); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
+#mode b { grid-area: 1 / 2; font-weight: 600 }
+#mode span { grid-area: 2 / 2; color: var(--soft); font-size: .8125rem }
+#mode input { appearance: none; grid-area: 1 / 3 / span 2; width: 1.125rem; height: 1.125rem; margin: 0; border: 2px solid var(--edge); border-radius: 50%; outline: 0 }
+#mode input:checked { border: .3125rem solid var(--tone); background: var(--ink) }
+.group .option:not(:has(~ :not([hidden]))) { border-bottom: 0 }
+.option { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 1.5rem; padding: .75rem 0; border-bottom: 1px solid var(--edge) }
+.option label { font-weight: 600 }
+.option p { grid-column: 1; margin: .125rem 0 0; color: var(--soft); font-size: .8125rem }
+.option p:empty { display: none }
+.option > :last-child { grid-column: 2; grid-row: 1 / span 2 }
+.option:not(:has(p:not(:empty))) label { grid-row: 1 / span 2 }
+/* Pointing at a label lights up its control too, because the browser counts that as pointing at both. */
+.pick { display: flex; align-items: center; gap: .5rem; width: 15rem; height: 2.5rem; padding: 0 .625rem 0 .75rem; border-radius: 9px; background: var(--room); box-shadow: inset 0 0 0 1px var(--edge); text-align: left }
+.pick span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.pick > svg { transition: translate .12s }
+.pick:hover:not(:disabled) > svg { translate: 0 2px }
+.key { background: var(--room); box-shadow: inset 0 0 0 1px var(--next); color: var(--next); width: 15rem; height: 2.5rem; border-radius: 9px; font: 1rem var(--figures) }
+.key:hover:not(:disabled) { background: color-mix(in srgb, var(--next) 18%, var(--room)) }
+.key.listening, .key.listening:hover { background: var(--next) !important; color: var(--dark) }
+input[role=switch] { appearance: none; position: relative; width: 2.75rem; height: 1.5rem; margin: 0; border-radius: .75rem; background: var(--edge); transition: background .12s }
+input[role=switch]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--ink); transition: transform .12s, scale .12s }
+input[role=switch]:hover { background: color-mix(in srgb, var(--edge) 80%, white) }
+input[role=switch]:hover:checked { background: color-mix(in srgb, var(--on) 82%, white) }
+input[role=switch]:hover::before { scale: 1.1 }
+input[role=switch]:active::before { scale: .85 }
+input[role=switch]:checked { background: var(--on) }
+input[role=switch]:checked::before { transform: translateX(1.25rem); background: var(--dark) }
+.amount input:focus-visible { outline-offset: 0 }
+.option .warning { color: var(--trim) }
+.amount { display: flex; align-items: center; gap: .625rem; width: 15rem }
+.amount input { flex: 1; min-width: 0; height: 2.5rem; padding: 0 .75rem; border: 1px solid var(--edge); border-radius: 9px; background: var(--room); transition: background-color .12s; font-variant-numeric: tabular-nums }
+.amount input:hover { background: var(--raised) }
+#usage { padding: .75rem 0; border-bottom: 1px solid var(--edge) }
+#bar { display: flex; height: .75rem; border-radius: 4px; overflow: hidden; background: var(--room) }
+#usage .session { --tone: var(--session) }
+#usage .unshared { --tone: var(--play) }
+#usage .kept { --tone: var(--on) }
+#usage .imported { --tone: var(--edge) }
+#medal { width: 15rem }
+#importing { padding: .25rem 0 .75rem }
+#importing:has(~ :not([hidden])) { border-bottom: 1px solid var(--edge) }
+.option:has(+ #importing:not([hidden])) { border-bottom: 0 }
+#importing div { display: flex; height: .75rem; border-radius: 4px; overflow: hidden; background: var(--room) }
+#importing i { transition: width .25s }
+#importing .done { background: var(--on) }
+#importing.waiting .done { background: var(--edge) }
+#importing .failed { background: var(--trim) }
+#importing p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin: .5rem 0 0; font-variant-numeric: tabular-nums }
+#importing b { font-weight: 600 }
+#importing span { color: var(--soft); font-size: .8125rem }
+#missed { padding: .75rem 0 }
+#missed p { margin: 0 0 .25rem; color: var(--trim); font-size: .8125rem }
+#missed ul { max-height: 12rem; margin: 0; padding: 0; overflow-y: auto; list-style: none }
+#missed li { display: flex; align-items: center; gap: .625rem; border-top: 1px solid var(--edge) }
+#missed span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#missed small { flex: none; color: var(--soft) }
+#missed button { flex: none; height: 1.75rem; margin-left: auto; color: var(--next) }
+#bar i { background: var(--tone) }
+#usage p { margin: .5rem 0 .375rem; font-weight: 600 }
+#usage ul { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 0; padding: 0; list-style: none; font-size: .8125rem; color: var(--soft) }
+#usage li::before { content: ""; display: inline-block; width: .625rem; height: .625rem; margin-right: .375rem; border-radius: 2px; background: var(--tone) }
+#usage b { color: var(--ink); font-weight: 600 }
+#confirm { max-width: 28rem; padding: 1.25rem 1.5rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 40px #0008 }
+#confirm::backdrop { background: #1a1e26b3 }
+#confirm h2 { margin: 0 0 .5rem; font: 1.25rem var(--figures) }
+#confirm p { margin: 0 0 1.25rem; color: var(--soft); line-height: 1.5 }
+#choice { display: grid; grid-template-columns: 1fr auto; margin: 0 0 1.25rem; padding: .75rem .875rem; border-radius: 6px; background: var(--room) }
+#choice[hidden] { display: none }
+#choice label { font-weight: 600 }
+#choice output { color: var(--next); font-weight: 600 }
+#choice input[type=range], #choice strong, #choice fieldset, #take-out { grid-column: 1 / -1 }
+#choice strong { font-weight: 400; font-variant-numeric: tabular-nums }
+#choice strong.warning { color: var(--trim) }
+#choice fieldset { min-width: 0; margin: 0 0 .75rem; padding: 0; border: 0 }
+#choice .tick { display: flex; align-items: center; gap: .625rem; padding: .1875rem 0; font-weight: 400; cursor: pointer }
+#choice .tick input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--next) }
+#choice .tick b { margin-left: auto; color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums }
+#choice #online-note { grid-column: 1 / -1; margin: .375rem 0 0; font-size: .8125rem }
+#choice #take-out { margin-top: .5rem; padding-top: .625rem; border-top: 1px solid var(--edge) }
+#confirm form { display: flex; justify-content: flex-end; gap: .5rem }
+#confirm [value=yes] { background: var(--next); color: var(--dark); font-weight: 600 }
+#confirm [value=yes]:hover { background: color-mix(in srgb, var(--next) 82%, white) }
+#confirm .danger { background: var(--nord11); color: var(--ink); font-weight: 600 }
+#confirm .danger:hover { background: color-mix(in srgb, var(--nord11) 80%, white) }
+#estimate { margin: .75rem 0; color: var(--ink) }
+.lead { margin: .25rem 0 .5rem; color: var(--soft); font-size: .8125rem }
+#games { margin: 0; padding: 0; list-style: none }
+#games li { display: flex; align-items: center; gap: .75rem; padding: .375rem 0; border-bottom: 1px solid var(--edge) }
+#games button:hover { background: var(--nord11); color: var(--ink) }
+#games span { flex: none }
+#games small { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#games button { margin-left: auto }
+#more { margin: 1rem 0 0; color: var(--soft); font-size: .8125rem }
+#more button { height: 1.75rem; color: var(--ink) }
+#move { display: flex; align-items: center; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid var(--edge) }
+#move p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+#move.stuck p { color: var(--trim) }
+#move button { height: 1.75rem }
+.storage .heading { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem }
+/* The path. When it's too long, the middle is cut out and the last folder stays. */
+#settings #folder { display: flex; min-width: 0; height: 1.75rem; margin-right: -.625rem; align-items: center; color: var(--next); font-size: .8125rem; text-decoration: underline; text-underline-offset: .2em }
+#settings #folder:hover:not(:disabled) { color: var(--ink) }
+#folder svg { flex: none; width: 1rem; height: 1rem; margin-right: .375rem; fill: currentColor }
+#folder span, #folder b { overflow: hidden; text-overflow: ellipsis; white-space: pre }
+#folder span { flex: 0 1 auto; min-width: 0 }
+#folder b { flex: none; max-width: 75%; font-weight: inherit }
+/* Too narrow for both, so the control goes under its label. A switch still fits beside it. */
+@container (max-width: 34rem) {
+  #options .option:has(> button, > .amount) { grid-template-columns: minmax(0, 1fr) }
+  #games small { display: none }
+  #games span { flex: 1; min-width: 0 }
+  #options .option:has(> button, > .amount) > :last-child { grid-column: 1; grid-row: auto; width: 100%; margin-top: .5rem }
+}

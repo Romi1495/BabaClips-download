@@ -1,0 +1,105 @@
+namespace BabaClips;
+
+internal static class Program
+{
+    // Three processes share this exe:
+    //   BabaClips.exe          tray icon, hotkeys, game detection. Tiny, always running.
+    //   BabaClips.exe engine   libobs. Exists only while something is being captured.
+    //   BabaClips.exe library  the clip window. Exists only while it is open.
+    //   BabaClips.exe update   the new version, putting itself in the old one's place. See Updates.
+    //   BabaClips.exe test     tries the graphics cards, from the tray menu, and exits.
+    //   BabaClips.exe convert  makes an H.264 copy of an H.265 clip for the clip window, and exits.
+    // When the game closes the engine exits, so idle cost is just the tray process and
+    // every byte of GPU/driver memory is handed back to Windows.
+    private static int Main(string[] args)
+    {
+        if (args is ["engine", ..])
+            return Engine.Run(CaptureTarget.FromArgs(args));
+
+        if (args is ["site", var action, var folder])
+            return Site.RunAsync(action, folder).GetAwaiter().GetResult();
+
+        if (args is ["test", var kind, var width, var height, ..])
+            return GraphicsTest.Run(new CaptureTarget { Kind = kind, Width = int.Parse(width), Height = int.Parse(height) }, fromTray: args is [.., "tray"]);
+
+        if (args is ["convert", var make, var source, var made, var with])
+            return Converter.Run(make, source, made, hardware: with == "hardware");
+
+        if (args is ["library", ..])
+            return Library.Run(showSettings: args is [_, "settings"]);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.Error.WriteLine("BabaClips runs on Windows.");
+            return 1;
+        }
+
+        if (args is ["update", var target, var after])
+            return Updates.Swap(target, after);
+
+        using var mutex = new Mutex(initiallyOwned: true, "BabaClips.Tray", out var first);
+        if (first) return new Tray().Run(updated: args is ["updated"] ? true : args is ["not-updated"] ? false : null);
+
+        // Opened again from the Start menu or a shortcut, so show the clip window.
+        Tray.OpenRunning();
+        return 0;
+    }
+}
+
+/// <summary>What the tray asks the engine to capture.</summary>
+public sealed record CaptureTarget
+{
+    /// <summary>"window", "monitor", or "pattern" (synthetic source used for testing).</summary>
+    public string Kind { get; init; } = "window";
+    public string Exe { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string WindowClass { get; init; } = "";
+    public int Width { get; init; } = 1920;
+    public int Height { get; init; } = 1080;
+
+    /// <summary>Don't start a full recording by itself, because you already stopped one in this game.</summary>
+    public bool SkipSessionRecording { get; init; }
+
+    /// <summary>Encoders that stopped working earlier in this game, with commas between them.</summary>
+    public string BrokenEncoders { get; init; } = "";
+
+    /// <summary>Set by <see cref="GraphicsTest"/>: where its videos go, and which card and encoder to try. No encoder means the usual choice.</summary>
+    public string TestFolder { get; init; } = "";
+    public string TestEncoder { get; init; } = "";
+    public int TestCard { get; init; }
+    public bool IsTest => TestFolder.Length > 0;
+
+    public string DisplayName => Kind == "window" ? Path.GetFileNameWithoutExtension(Exe) : "Desktop";
+
+    public IEnumerable<string> ToArgs() =>
+    [
+        "engine", "--kind", Kind, "--exe", Exe, "--title", Title, "--class", WindowClass,
+        "--width", Width.ToString(), "--height", Height.ToString(),
+        "--skip-session-recording", SkipSessionRecording.ToString(), "--broken-encoders", BrokenEncoders,
+        .. IsTest ? new[] { "--test-folder", TestFolder, "--test-encoder", TestEncoder, "--test-card", TestCard.ToString() } : [],
+    ];
+
+    public static CaptureTarget FromArgs(string[] args)
+    {
+        string Get(string name, string fallback)
+        {
+            var i = Array.IndexOf(args, name);
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
+        }
+
+        return new CaptureTarget
+        {
+            Kind = Get("--kind", "window"),
+            Exe = Get("--exe", ""),
+            Title = Get("--title", ""),
+            WindowClass = Get("--class", ""),
+            Width = int.Parse(Get("--width", "1920")),
+            Height = int.Parse(Get("--height", "1080")),
+            SkipSessionRecording = bool.Parse(Get("--skip-session-recording", "false")),
+            BrokenEncoders = Get("--broken-encoders", ""),
+            TestFolder = Get("--test-folder", ""),
+            TestEncoder = Get("--test-encoder", ""),
+            TestCard = int.Parse(Get("--test-card", "0")),
+        };
+    }
+}

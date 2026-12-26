@@ -1,0 +1,25 @@
+bin/
+obj/
+release/
+runtime/
+external/
+.cache/
+
+# Clips, in case any get copied here. The website may still have its own video.
+*.mp4
+*.mkv
+!cloud/site/**
+
+# Keys and local secrets. The app's own encrypted key lives in %LOCALAPPDATA%\BabaClips.
+*accessKeys*.csv
+*credentials*.csv
+aws.dat
+.env
+.env.*
+*.pem
+*.pfx
+
+# Editor files
+.vs/
+.vscode/
+*.user

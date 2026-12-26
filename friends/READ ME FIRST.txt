@@ -1,0 +1,48 @@
+BabaClips saves the last 30 seconds of your game when you press the key left of 1.
+
+
+INSTALL OR UPDATE
+
+1. Before you extract the zip: right-click it, choose Properties, tick Unblock at the bottom, press OK.
+   If you skipped this, delete the extracted folder and start again. It avoids most Windows warnings.
+2. Right-click the zip and choose Extract All.
+3. Open the new folder and double-click Install.
+
+If Windows says it protected your PC, choose "More info" and then "Run anyway". Windows says this about
+small programs that nobody paid to have signed.
+
+If Windows says Smart App Control blocked it, there's no way to allow just this program. You can only turn
+Smart App Control off for the whole PC, and that's your call to make.
+
+When there's a new version, a green Update button shows in the BabaClips window, above Settings. It downloads
+the new version, checks it, and opens BabaClips again. It waits while you're in a game. Your clips, settings
+and key stay.
+
+
+SHARE CLIPS
+
+You need the key file (.csv) you were sent. It's personal, so don't pass it on.
+
+1. Right-click the BabaClips icon next to the clock. It may be behind the little arrow.
+2. Choose "Connect to share clips..." and pick the file.
+3. Delete the file. BabaClips keeps its own copy, encrypted for your Windows account.
+
+You can have 10 GB of clips online at a time. "Remove link" on a clip makes room. Anyone with a link can
+watch that clip.
+
+
+GOOD TO KNOW
+
+- Click the icon to see, trim and share your clips. The clip key and everything else can be changed in Settings.
+- If your clips are black and your PC has two graphics cards, choose the other one under Graphics card in
+  Settings. "Test graphics cards" in the icon's menu makes a report you can send back if something's wrong.
+- Clips are in Videos\BabaClips. When the folder is full, the oldest full recordings are deleted first, then
+  the oldest clips you never shared. The limit is in Settings, under Storage.
+- To remove BabaClips: quit it from its icon, then delete %LOCALAPPDATA%\Programs\BabaClips and the
+  BabaClips shortcut in the Start menu.
+
+
+LICENCE
+
+BabaClips is free software under the GNU General Public License, version 2. See LICENSE.txt. Its source is at
+https://github.com/Romi1495/BabaClips-download, with ObsKit.NET. It includes files from OBS Studio 33.0.3: https://github.com/obsproject/obs-studio/tree/33.0.3
