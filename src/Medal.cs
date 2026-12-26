@@ -39,7 +39,7 @@ internal sealed record ImportPreview(string Folder, int Count, double[][] Clips,
 /// </summary>
 internal sealed partial class Medal(Func<string> state, Action<ImportProgress?> report)
 {
-    private const double Long = 600; // seconds. Longer ones are called full sessions, like our own recordings.
+    private const double Long = 600; // seconds. Longer ones are called full recordings, like our own recordings.
 
     private sealed record Clip(FileInfo File, string Game, DateTime Time, double Seconds, bool Edited, MedalKind Kind, string? Post)
     {

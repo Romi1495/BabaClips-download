@@ -118,8 +118,28 @@
 </main>
 
 <section id="empty" class="blank" hidden>
-  <h1>No clips yet</h1>
-  <p></p>
+  <h1>Ready for your first clip</h1>
+  <ol>
+    <li>
+      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg></i>
+      <b>Open a game</b>
+      <p id="start-games"></p>
+      <button id="start-add">Add a game</button>
+    </li>
+    <li>
+      <i><kbd id="start-key"></kbd></i>
+      <b id="start-press"></b>
+      <p id="start-does"></p>
+      <button id="start-change">Change key</button>
+    </li>
+    <li>
+      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3A4 4 0 0013 5.3l-1.3 1.3M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.7l1.3-1.3"/></svg></i>
+      <b>Trim it here and share a link</b>
+      <p id="start-share"></p>
+      <button id="start-connect">Choose key file</button>
+    </li>
+  </ol>
+  <button id="start-medal" class="plain">Import old clips from Medal</button>
 </section>
 
 <section id="no-match" class="blank" hidden>
@@ -132,8 +152,17 @@
   <header>
     <h1 id="settings-title">Settings</h1>
     <button id="close-settings">Done</button>
+    <div id="tabs" role="tablist" aria-labelledby="settings-title">
+      <button id="tab-recording" role="tab" aria-controls="page-recording">Recording</button>
+      <button id="tab-games" role="tab" aria-controls="page-games">Games</button>
+      <button id="tab-sound" role="tab" aria-controls="page-sound">Sound</button>
+      <button id="tab-storage" role="tab" aria-controls="page-storage">Storage</button>
+      <button id="tab-sharing" role="tab" aria-controls="page-sharing">Sharing</button>
+      <button id="tab-app" role="tab" aria-controls="page-app">App</button>
+    </div>
   </header>
   <div id="options">
+  <div class="page" id="page-recording" role="tabpanel" aria-labelledby="tab-recording" hidden>
   <div>
     <section class="group sessions" id="mode" role="radiogroup" aria-labelledby="mode-title">
     <h2 id="mode-title">What to record</h2>
@@ -150,59 +179,13 @@
       <span></span>
     </label>
     </section>
-    <section class="group keys">
-    <h2>Keys</h2>
-    <div class="option">
-      <label for="clip-key"></label>
-      <p id="clip-key-note"></p>
-      <button id="clip-key" class="key" data-setting="clipHotkey"></button>
-    </div>
-    <div class="option">
-      <label for="record-key">Start or stop a full recording</label>
-      <button id="record-key" class="key" data-setting="recordHotkey"></button>
-    </div>
-    <div class="option">
-      <label for="administrator">Run as administrator</label>
-      <p id="administrator-note"></p>
-      <input type="checkbox" role="switch" id="administrator">
-    </div>
-    </section>
-    <section class="group clips">
-    <h2 id="feedback"></h2>
-    <div class="option">
-      <label for="clip-popup">Show a small popup</label>
-      <p>At the top left, over the game. A game in exclusive fullscreen covers it.</p>
-      <input type="checkbox" role="switch" id="clip-popup" data-setting="clipPopup">
-    </div>
-    <div class="option">
-      <label for="clip-sound">Play a sound</label>
-      <p id="clip-sound-note"></p>
-      <input type="checkbox" role="switch" id="clip-sound" data-setting="clipSound">
-    </div>
-    </section>
-    <section class="group clips">
-    <h2>Clips</h2>
+    <section class="group picture">
+    <h2 id="picture-title"></h2>
     <div class="option" id="clip-length">
       <label for="clip-seconds">Clip length</label>
       <p>How much of the game each clip reaches back.</p>
       <button id="clip-seconds" class="pick" data-setting="clipSeconds"></button>
     </div>
-    <div class="option">
-      <label for="medal">Clips you made with Medal</label>
-      <p id="medal-note" role="status"></p>
-      <button id="medal"></button>
-    </div>
-    <div id="importing" hidden>
-      <div role="progressbar" aria-label="Clips imported from Medal" aria-valuemin="0"><i class="done"></i><i class="failed"></i></div>
-      <p><b></b><span></span></p>
-    </div>
-    <div id="missed" hidden>
-      <p>These posts couldn't be downloaded from Medal. Importing again tries them again.</p>
-      <ul></ul>
-    </div>
-    </section>
-    <section class="group picture">
-    <h2>Picture</h2>
     <div class="option">
       <label for="resolution">Resolution</label>
       <button id="resolution" class="pick" data-setting="maxHeight"></button>
@@ -223,6 +206,55 @@
     </div>
     <p id="estimate" role="status"></p>
     </section>
+  </div>
+  <div>
+    <section class="group keys">
+    <h2>Keys</h2>
+    <div class="option">
+      <label for="clip-key"></label>
+      <p id="clip-key-note"></p>
+      <button id="clip-key" class="key" data-setting="clipHotkey"></button>
+    </div>
+    <div class="option">
+      <label for="record-key">Start or stop a full recording</label>
+      <button id="record-key" class="key" data-setting="recordHotkey"></button>
+    </div>
+    </section>
+    <section class="group clips">
+    <h2 id="feedback"></h2>
+    <div class="option">
+      <label for="clip-popup">Show a small popup</label>
+      <p>At the top left, over the game. A game in exclusive fullscreen covers it.</p>
+      <input type="checkbox" role="switch" id="clip-popup" data-setting="clipPopup">
+    </div>
+    <div class="option">
+      <label for="clip-sound">Play a sound</label>
+      <p id="clip-sound-note"></p>
+      <input type="checkbox" role="switch" id="clip-sound" data-setting="clipSound">
+    </div>
+    </section>
+  </div>
+  </div>
+  <div class="page" id="page-games" role="tabpanel" aria-labelledby="tab-games" hidden>
+  <div>
+    <section class="group games">
+    <h2>Games</h2>
+    <p class="lead"><em class="app">BabaClips</em> starts by itself when one of these comes to the front.</p>
+    <ul id="games"></ul>
+    <div class="option">
+      <label for="add-game">Add a game that's open now</label>
+      <button id="add-game" class="pick"></button>
+    </div>
+    <div class="option">
+      <label for="deadlock">Show your hero on Deadlock clips</label>
+      <p>Looks up your matches on deadlock-api.com, a community site. It gets your public Steam ID.</p>
+      <input type="checkbox" role="switch" id="deadlock" data-setting="deadlockNames">
+    </div>
+    </section>
+  </div>
+  </div>
+  <div class="page" id="page-sound" role="tabpanel" aria-labelledby="tab-sound" hidden>
+  <div>
     <section class="group sound">
     <h2>Sound</h2>
     <div class="option">
@@ -246,6 +278,8 @@
     </div>
     </section>
   </div>
+  </div>
+  <div class="page" id="page-storage" role="tabpanel" aria-labelledby="tab-storage" hidden>
   <div>
     <section class="group storage">
     <div class="heading">
@@ -278,20 +312,22 @@
       <button id="keep-days" class="pick"></button>
     </div>
     </section>
-    <section class="group games">
-    <h2>Games</h2>
-    <p class="lead">BabaClips starts by itself when one of these comes to the front.</p>
-    <ul id="games"></ul>
+  </div>
+  </div>
+  <div class="page" id="page-sharing" role="tabpanel" aria-labelledby="tab-sharing" hidden>
+  <div>
+    <section class="group sharing">
+    <h2>Sharing</h2>
     <div class="option">
-      <label for="add-game">Add a game that's open now</label>
-      <button id="add-game" class="pick"></button>
-    </div>
-    <div class="option">
-      <label for="deadlock">Show your hero on Deadlock clips</label>
-      <p>Looks up your matches on deadlock-api.com, a community site. It gets your public Steam ID.</p>
-      <input type="checkbox" role="switch" id="deadlock" data-setting="deadlockNames">
+      <b id="connection"></b>
+      <p id="connection-note" role="status"></p>
+      <button id="connect"></button>
     </div>
     </section>
+  </div>
+  </div>
+  <div class="page" id="page-app" role="tabpanel" aria-labelledby="tab-app" hidden>
+  <div>
     <section class="group updates">
     <h2>Updates</h2>
     <div class="option">
@@ -300,8 +336,43 @@
       <button id="look-for-update"></button>
     </div>
     </section>
+    <section class="group requests">
+    <h2>Feature requests</h2>
+    <div class="option">
+      <b>Is something missing?</b>
+      <p>Write what you'd like <em class="app">BabaClips</em> to do. It goes to Romi, who makes it.</p>
+      <button id="ask">Request a feature</button>
+    </div>
+    </section>
+  </div>
+  <div>
+    <section class="group clips">
+    <h2>Clips from Medal</h2>
+    <div class="option">
+      <label for="medal">Bring your old clips</label>
+      <p id="medal-note" role="status"></p>
+      <button id="medal"></button>
+    </div>
+    <div id="importing" hidden>
+      <div role="progressbar" aria-label="Clips imported from Medal" aria-valuemin="0"><i class="done"></i><i class="failed"></i></div>
+      <p><b></b><span></span></p>
+    </div>
+    <div id="missed" hidden>
+      <p>These posts couldn't be downloaded from Medal. Importing again tries them again.</p>
+      <ul></ul>
+    </div>
+    </section>
+    <section class="group keys">
+    <h2>Permissions</h2>
+    <div class="option">
+      <label for="administrator">Run as administrator</label>
+      <p id="administrator-note"></p>
+      <input type="checkbox" role="switch" id="administrator">
+    </div>
+    </section>
   </div>
     <p id="more"><button id="settings-file" class="plain">Open the settings file</button></p>
+  </div>
   </div>
 </section>
 
@@ -319,7 +390,22 @@
   </div>
   <form method="dialog"><button value="no" autofocus>Cancel</button><button value="other"></button><button value="yes" class="danger"></button></form>
 </dialog>
-<div id="notice" role="status" hidden><span></span><button class="plain" hidden></button></div>
+<dialog id="request" aria-labelledby="request-title">
+  <form>
+    <h2 id="request-title">Request a feature</h2>
+    <label for="wish">What would you like?</label>
+    <textarea id="wish" rows="7" maxlength="2000" autofocus></textarea>
+    <label for="asker">Your name <small>(optional)</small></label>
+    <input id="asker" maxlength="60" autocomplete="off" spellcheck="false">
+    <p>Romi gets this text, your name and the version of BabaClips you have. Nothing else is sent.</p>
+    <p id="request-problem" role="alert" hidden></p>
+    <div><button type="button">Cancel</button><button class="main">Send</button></div>
+  </form>
+</dialog>
+<div id="notices">
+  <div id="problem" role="alert" hidden><span></span><button aria-label="Close" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="notice" role="status" hidden><span></span><button class="plain" hidden></button></div>
+</div>
 <script src="/app.js" type="module"></script>
 </body>
 </html>

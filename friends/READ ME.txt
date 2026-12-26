@@ -13,11 +13,11 @@ SHARE CLIPS
 You need the key file (.csv) you were sent. It's personal, so don't pass it on. The installer asks for it. If you
 skipped that:
 
-1. Right-click the BabaClips icon next to the clock. It may be behind the little arrow.
-2. Choose "Connect to share clips..." and pick the file.
+1. Press Share on a clip, or open Settings and look under Sharing.
+2. Choose "Choose key file" and pick the file.
 3. Delete the file. BabaClips keeps its own copy, encrypted for your Windows account.
 
-You can have 10 GB of clips online at a time. "Remove link" on a clip makes room. Anyone with a link can
+You can have 10 GB of clips online at a time. Settings shows how much you use. "Remove link" on a clip makes room. Anyone with a link can
 watch that clip.
 
 
@@ -27,10 +27,11 @@ GOOD TO KNOW
 - If your clips are black and your PC has two graphics cards, choose the other one under Graphics card in
   Settings. "Test graphics cards" in the icon's menu makes a report you can send back if something's wrong.
 - If your keys do nothing in a game, that game may run as administrator. Turn on "Run as administrator" in
-  Settings, under Keys, then quit BabaClips from its icon and open it again.
+  Settings, under App, then quit BabaClips from its icon and open it again.
 - Clips are in Videos\BabaClips. When the folder is full, the oldest full recordings are deleted first, then
   the oldest clips you never shared. The limit is in Settings, under Storage.
 - To start BabaClips with Windows, or to stop that, open BabaClips-Setup.exe again and tick or untick it.
+- To move BabaClips to another folder or drive, open BabaClips-Setup.exe again and choose the folder there.
 - To remove BabaClips: in Windows' Settings, under Apps > Installed apps. Your clips and settings stay. If it
   isn't in that list, install it once more with BabaClips-Setup.exe.
 

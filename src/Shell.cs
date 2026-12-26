@@ -63,7 +63,7 @@ internal static class Shell
 
     [DllImport("comdlg32", CharSet = CharSet.Unicode)] private static extern bool GetOpenFileNameW(ref OPENFILENAME ofn);
 
-    public static string? PickCsv(string title)
+    public static string? PickCsv(string title, nint owner = 0)
     {
         const int max = 2048;
         var buffer = Marshal.AllocHGlobal(max * 2);
@@ -73,6 +73,7 @@ internal static class Shell
             var ofn = new OPENFILENAME
             {
                 lStructSize = Marshal.SizeOf<OPENFILENAME>(),
+                hwndOwner = owner,
                 lpstrFilter = "CSV files\0*.csv\0All files\0*.*\0",
                 nFilterIndex = 1,
                 lpstrFile = buffer,
@@ -85,6 +86,8 @@ internal static class Shell
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
+
+    public static Task<string?> PickCsvAsync(nint owner, string title) => OnThreadOfItsOwn(() => PickCsv(title, owner));
 
     // ---- folder picker ---------------------------------------------------
 
@@ -126,12 +129,14 @@ internal static class Shell
     private static extern void SHCreateItemFromParsingName(string path, nint context, in Guid iid, out IShellItem item);
 
     /// <summary>Windows' own folder window, in front of <paramref name="owner"/>. Null if it was cancelled.</summary>
-    public static Task<string?> PickFolderAsync(nint owner, string title, string startIn)
+    public static Task<string?> PickFolderAsync(nint owner, string title, string startIn) => OnThreadOfItsOwn(() => PickFolder(owner, title, startIn));
+
+    private static Task<string?> OnThreadOfItsOwn(Func<string?> pick)
     {
         var picked = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
-            try { picked.SetResult(PickFolder(owner, title, startIn)); }
+            try { picked.SetResult(pick()); }
             catch (Exception ex) { picked.SetException(ex); }
         });
         thread.SetApartmentState(ApartmentState.STA); // the window needs it

@@ -195,7 +195,8 @@ public static class UploadHistory
 }
 
 /// <param name="Hevc">H.265, which not every browser plays. We record H.264, but clips from Medal can be either.</param>
-public sealed record Mp4Info(double Seconds, int Width, int Height, bool Hevc = false);
+/// <param name="Frame">How long one frame shows, in seconds, or null if the file doesn't say.</param>
+public sealed record Mp4Info(double Seconds, int Width, int Height, bool Hevc = false, double? Frame = null);
 
 /// <summary>The little MP4 handling we need, without a media library.</summary>
 internal static class Mp4
@@ -211,7 +212,9 @@ internal static class Mp4
             if (moov.Type is null || boxes.Exists(b => b.Type == "moof")) return null;
 
             double seconds = 0;
-            var hevc = false;
+            double? frame = null;
+            uint ticks = 0; // per second, in the track being read
+            var (hevc, video) = (false, false);
             (int Width, int Height) size = default;
             void Walk(long pos, long end)
             {
@@ -234,6 +237,19 @@ internal static class Mp4
                             var duration = wide ? BinaryPrimitives.ReadInt64BigEndian(body[24..]) : BinaryPrimitives.ReadUInt32BigEndian(body[16..]);
                             if (scale > 0) seconds = (double)duration / scale;
                             break;
+                        case "mdhd":
+                            file.ReadExactly(body);
+                            ticks = BinaryPrimitives.ReadUInt32BigEndian(body[(body[0] == 1 ? 20 : 12)..]);
+                            break;
+                        case "hdlr":
+                            file.ReadExactly(body[..12]);
+                            video = Encoding.ASCII.GetString(body[8..12]) == "vide";
+                            break;
+                        case "stts" when video && frame is null && ticks > 0 && length is >= 16 and < 16 << 20:
+                            var times = new byte[length - 8];
+                            file.ReadExactly(times);
+                            frame = UsualFrame(times) / ticks;
+                            break;
                         case "stsd" when length >= 40:
                             file.ReadExactly(body);
                             hevc |= Encoding.ASCII.GetString(body[12..16]) is "hvc1" or "hev1";
@@ -248,9 +264,27 @@ internal static class Mp4
                 }
             }
             Walk(moov.Start + 8, moov.Start + moov.Size);
-            return seconds > 0 && size.Width > 0 ? new Mp4Info(seconds, size.Width, size.Height, hevc) : null;
+            return seconds > 0 && size.Width > 0 ? new Mp4Info(seconds, size.Width, size.Height, hevc, frame) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// How long a frame usually shows, from the table of frame times (stts). It's the average of the frames close to the
+    /// most common length: 60 fps can be stored as 16, 17, 17 ms, and a dropped frame shouldn't count.
+    /// </summary>
+    private static double? UsualFrame(ReadOnlySpan<byte> stts)
+    {
+        var counts = new Dictionary<uint, long>();
+        for (var at = 8; at + 8 <= stts.Length; at += 8)
+        {
+            var length = BinaryPrimitives.ReadUInt32BigEndian(stts[(at + 4)..]);
+            if (length > 0) counts[length] = counts.GetValueOrDefault(length) + BinaryPrimitives.ReadUInt32BigEndian(stts[at..]);
+        }
+        if (counts.Count == 0) return null;
+        var usual = counts.MaxBy(c => c.Value).Key;
+        var near = counts.Where(c => Math.Abs((double)c.Key - usual) <= Math.Max(1, usual * .1)).ToList();
+        return near.Sum(c => (double)c.Key * c.Value) / near.Sum(c => c.Value);
     }
 
     /// <summary>

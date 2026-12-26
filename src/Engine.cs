@@ -407,6 +407,9 @@ internal static class Engine
             .Select(f => $"data/libobs/{f}.effect"),
     ];
 
+    /// <summary>The tray knows this one, because the clip window has a button for it.</summary>
+    public const string FilesMissing = "Some of BabaClips' own files are missing, so it can't record. Install it again. Your clips and settings stay.";
+
     private static ObsContext InitializeObs(CaptureTarget target, Settings settings, int outWidth, int outHeight)
     {
         var root = AppContext.BaseDirectory;
@@ -419,7 +422,7 @@ internal static class Engine
             if (NeededFiles.Where(f => !File.Exists(Path.Combine(root, f))).ToList() is { Count: > 0 } missing)
             {
                 Console.WriteLine($"Missing: {string.Join(", ", missing)}");
-                throw new FileNotFoundException("Some of BabaClips' own files are missing, so it can't record. Install it again. Your clips and settings stay.");
+                throw new FileNotFoundException(FilesMissing);
             }
             bin = Path.Combine(root, "core", "%module%");
             data = Path.Combine(root, "core", "%module%", "data");

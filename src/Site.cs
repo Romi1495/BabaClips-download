@@ -132,7 +132,7 @@ internal static partial class Site
         string domain, distribution;
         try
         {
-            if (!AwsAccount.Exists) throw new InvalidOperationException("Connect first: right-click the BabaClips tray icon and choose Connect to share clips.");
+            if (!AwsAccount.Exists) throw new InvalidOperationException("Connect first: open BabaClips, then Settings, and choose your key file under Sharing.");
             var account = AwsAccount.Load();
             if (account.IsFriend) throw new InvalidOperationException("This PC has a friend's key, which can share clips but not change the website.");
             aws = new Aws(account.AccessKeyId, account.SecretAccessKey, account.Bucket);

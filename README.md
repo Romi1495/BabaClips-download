@@ -21,11 +21,11 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 
 `setup.ps1` downloads a pinned OBS release (about 235 MB), verifies its hash and keeps the 52 MB that recording needs. It also gets `WebView2Loader.dll`, a 0.2 MB file from Microsoft that the clip window needs.
 
-`install` builds BabaClips, puts it in `%LOCALAPPDATA%\Programs\BabaClips`, adds it to the Start menu and starts it. It only affects your Windows account and doesn't need administrator rights.
+`install` builds BabaClips, puts it in `%LOCALAPPDATA%\Programs\BabaClips` (or the folder you chose in the installer), adds it to the Start menu and starts it. It only affects your Windows account and doesn't need administrator rights.
 
 | | |
 |---|---|
-| `.\install` | Install, or update after a change. It closes a running BabaClips first, which also stops uploads, and refuses while a game is being captured |
+| `.\install` | Install, or update after a change. It closes every running BabaClips first, which also stops uploads and a `.\site` preview, and opens the clip window at the end. It refuses while a game is being captured or the website is being published |
 | `.\install -Startup` | The same, and BabaClips starts with Windows from now on, with only its tray icon |
 | `.\install -NoStartup` | The same, and it no longer starts with Windows |
 | `.\install -Administrator` | The same, and BabaClips runs as administrator from now on. Windows asks once. `-NoAdministrator` undoes it |
@@ -66,10 +66,11 @@ Left-click the tray icon. Point at the picture for play, the time, a timeline of
 | Key | |
 |---|---|
 | Space | Play or pause the trimmed part |
-| Left, Right | One frame. With Shift, one second |
+| Left, Right | Back or forward 5 seconds. With Shift, one second |
+| , and . | Back or forward one frame, and pause |
 | I, O | Start or end the trim here |
 | Up, Down | Previous or next clip |
-| Delete | Move to the Recycle Bin |
+| Delete | Move to the Recycle Bin. For a shared clip it asks first, and can remove the link too |
 | B | Next bookmark. With Shift, the previous one |
 | T | Trim around the bookmark you're at |
 | F, or double-click the picture | Fullscreen, and back. Esc also leaves |
@@ -98,11 +99,11 @@ The names are kept in `%LOCALAPPDATA%\BabaClips\characters.json`. The files them
 
 A clip can also have a title of its own. Type it in the title field under the video and press Enter. It shows first in the list, with the character after it, and it's the title of the page when you share the clip. After sharing, a new title only changes the list. Trims take over the title of the original. Titles are kept in `titles.json` in the same folder.
 
-The two lists above the clips narrow them down by game and by type: full sessions, untrimmed clips, trimmed clips or posted clips. Posted means it has a link, so a trim you shared is under both trimmed and posted.
+The two lists above the clips narrow them down by game and by type: full recordings, clips as the clip key saved them, trimmed clips or shared clips. Shared means it has a link, so a trim you shared is under both trimmed and shared.
 
 ## Importing clips from Medal
 
-Open **Settings** and choose **Import old clips from Medal**. BabaClips reads Medal's settings to find its folder. If it can't, it asks you for it: in Medal, the folder is in Settings under PC Storage. It then says how many clips there are and how much space they take, and imports nothing until you confirm.
+Open **Settings**, then **App**, and choose **Import old clips from Medal**. BabaClips reads Medal's settings to find its folder. If it can't, it asks you for it: in Medal, the folder is in Settings under PC Storage. It then says how many clips there are and how much space they take, and imports nothing until you confirm.
 
 Every clip you **posted on Medal** is ticked at first, with the file on this PC if there is one. Posts that are only on Medal are downloaded from their public pages on medal.tv, one at a time and never while you play. That's the clip as you posted it, without Medal's watermark. BabaClips doesn't sign in, sends nothing about you, and doesn't go online before you press Import. The window says how many clips it will download and roughly how much that is. Medal doesn't offer this officially, so it may stop working; posts it couldn't get are listed in Settings, and importing again tries them again.
 
@@ -111,7 +112,7 @@ You can add the ones you saved with a key but never posted, the ones Medal recor
 - **On the same drive** the clips take no extra space. Both apps get a name for the same file (a hard link), so a clip you delete in one stays in the other. The space is only freed once it's gone from both.
 - **On another drive**, or one that isn't formatted as NTFS, they're copied, and each copy is compared with the original. This waits while you play. If what you chose doesn't fit, BabaClips says so and waits for a shorter length.
 
-Medal's own files are never changed, and nothing is uploaded. Clips keep their game and date. For most downloaded posts that's the date you posted them, because Medal doesn't say when you played. Recordings over 10 minutes become full sessions. The titles you gave clips on Medal come along, and so do the champion and score of some League clips. Titles that Medal made up, like "Untitled", don't.
+Medal's own files are never changed, and nothing is uploaded. Clips keep their game and date. For most downloaded posts that's the date you posted them, because Medal doesn't say when you played. Recordings over 10 minutes become full recordings. The titles you gave clips on Medal come along, and so do the champion and score of some League clips. Titles that Medal made up, like "Untitled", don't.
 
 A bar in Settings fills with the number of clips imported, like "175 of 351". Clips from earlier imports count too, so it carries on where it was. It turns grey while a game holds it up, and the yellow part is clips that couldn't be imported.
 
@@ -132,16 +133,16 @@ Use **Share** in the clip window, or right-click the tray icon and open **Share 
 One-time setup, after deploying `cloud/babaclips.yaml`:
 
 1. In the AWS console, open **IAM > Users**, choose the user the stack created, then **Security credentials > Create access key** (choose *Application running outside AWS*) and **Download .csv file**.
-2. In the tray menu, choose **Connect to share clips...** and pick that file.
+2. In Settings, under **Sharing**, choose **Choose key file** and pick that file. Pressing **Share** without a key asks for it too, and so does **Connect to share clips...** in the tray menu.
 3. Delete the file. BabaClips keeps its own copy, encrypted for your Windows account.
 
-Each clip becomes `v/ID.mp4`, `t/ID.jpg`, `d/ID.json` (title and date) and a page at `/ID`. The original on your PC is never changed. **Remove link** in the clip window takes them all down; the link stops working within 5 minutes, and saved copies of the video on CloudFront expire within a day.
+Each clip becomes `v/ID.mp4`, `t/ID.jpg`, `d/ID.json` (title and date) and a page at `/ID`. The original on your PC is never changed. **Remove link** in the clip window takes them all down; the link stops working within 5 minutes, and saved copies of the video on CloudFront expire within a day. Settings shows how much of the space for shared clips is used, and asks AWS for it each time it opens.
 
 ## Giving BabaClips to friends
 
 Each friend gets the installer and a key of their own. Never give anyone your own key: it can delete every clip and change the website.
 
-**A key for a friend.** `cloud/babaclips.yaml` makes ten users for this, `0a` to `0h`, `0j` and `0k`, all without a key. In the AWS console, open **IAM > Users**, choose one that nobody has yet, then **Security credentials > Create access key**, and send the .csv file privately. The installer asks for it, and it can be added later from the tray menu. Add a tag with the friend's name, so you know who has which. All their links start with that code, like `babaclips.com/0a…`. AWS lets their key add, replace and remove only those, and list only those videos.
+**A key for a friend.** `cloud/babaclips.yaml` makes ten users for this, `0a` to `0h`, `0j` and `0k`, all without a key. In the AWS console, open **IAM > Users**, choose one that nobody has yet, then **Security credentials > Create access key**, and send the .csv file privately. The installer asks for it, and it can be added later in Settings, under **Sharing**. Add a tag with the friend's name, so you know who has which. All their links start with that code, like `babaclips.com/0a…`. AWS lets their key add, replace and remove only those, and list only those videos.
 
 **Cutting one off.** Delete that access key. Their clips stay online and everyone else's key keeps working.
 
@@ -153,9 +154,25 @@ It needs a token that may only write to the public repository. On GitHub, open *
 
 `.\release 1.0` makes the same files in the `release` folder on your own PC, without putting anything online.
 
-**Running as administrator.** It's off by default. The switch is in Settings under **Keys**, and the installer has a box for it. It makes a task in Windows' Task Scheduler that may start BabaClips with those rights, so Windows asks once and not at each start. Every normal start, also with Windows, goes through that task. The price: BabaClips and what it opens have full control of the PC, and because its folder is yours, any other program running under your account could change `BabaClips.exe` and get those rights too. Drives you connected from another PC with a letter may not be visible to it either. So only turn it on if a game needs it.
+**The folder.** The installer proposes `%LOCALAPPDATA%\Programs\BabaClips` and lets you choose another. Opening it again shows the folder BabaClips is in, and choosing a different one moves it there, shortcuts included. BabaClips needs a folder of its own, outside Program Files, because it couldn't update itself there, and apart from your clips. Updating, moving and removing BabaClips only delete the files listed in `files.txt` in that folder, so anything you put there stays. `.\install` uses the same folder.
 
-**Updates.** Each time the clip window opens, a published copy asks GitHub for the newest version. If there is one, a green button shows above **Settings**, and on the Settings page under **Updates**, where you can also press **Check for updates** yourself. It downloads the new version, compares it with the SHA-256 that GitHub has for it, and puts it beside the installed one. Once no game is being captured and nothing is being trimmed, shared, moved or imported, BabaClips closes, the two folders swap names, and it opens again. If the new version doesn't start, the old one comes back. `%LOCALAPPDATA%\BabaClips\update-error.log` says why. A copy you built yourself with `.\install` has no version number and never updates itself, so use `git pull` and `.\install` there. Nor can a copy in a folder that needs administrator rights, such as Program Files. It says so and links to the download.
+**Running as administrator.** It's off by default. The switch is in Settings under **App**, and the installer has a box for it. It makes a task in Windows' Task Scheduler that may start BabaClips with those rights, so Windows asks once and not at each start. Every normal start, also with Windows, goes through that task. The price: BabaClips and what it opens have full control of the PC, and because its folder is yours, any other program running under your account could change `BabaClips.exe` and get those rights too. In a folder you chose on another drive, other accounts on the PC often can as well. Drives you connected from another PC with a letter may not be visible to it either. So only turn it on if a game needs it.
+
+**Updates.** Each time the clip window opens, a published copy asks GitHub for the newest version. If there is one, a green button shows above **Settings**, and in Settings under **App**, where you can also press **Check for updates** yourself. It downloads the new version, compares it with the SHA-256 that GitHub has for it, and puts it beside the installed one. Once no game is being captured and nothing is being trimmed, shared, moved or imported, BabaClips closes, the two folders swap names, and it opens again. If the new version doesn't start, the old one comes back. `%LOCALAPPDATA%\BabaClips\update-error.log` says why. A copy you built yourself with `.\install` has no version number and never updates itself, so use `git pull` and `.\install` there. Nor can a copy in a folder that needs administrator rights, such as Program Files. It says so and links to the download.
+
+## Feature requests
+
+**Request a feature** at the end of Settings opens a small form: what you'd like, and your name if you want. It works without a key. Each request becomes an issue in the private repository with the label "feature request", and holds the text, the name and the version of BabaClips. Everything a person wrote is in a code block, so @mentions, links and pictures in it do nothing.
+
+The form sends to `babaclips.com/request`, where a small function on AWS (in `cloud/babaclips.yaml`) passes it on. The function holds the token for GitHub, so the app has no secret in it. It takes 2,000 characters per request and 30 requests a day from everyone together. At that size it costs nothing.
+
+One-time setup:
+
+1. On GitHub, open **Settings > Developer settings > Personal access tokens > Fine-grained tokens** and make a token with **Only select repositories** set to the private BabaClips repository and one permission, **Issues: Read and write**. Don't reuse the one for publishing.
+2. In the AWS console, in US East (N. Virginia), open **CloudFormation**, choose the stack, then **Update** and replace the template with `cloud/babaclips.yaml`. Paste the token under `RequestsToken` and leave the other values as they are. In later updates, keep **Use existing value** there.
+3. Send a request from Settings and look under **Issues**.
+
+GitHub sends no notification for these, because they're made with your own token. When the token expires, the form says that requests can't be delivered and keeps what was typed. Make a new token and update the stack with it.
 
 ## Changing the website
 

@@ -33,4 +33,10 @@
     <None Include="runtime/**/*" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- So that updating and removing BabaClips never touches a file that somebody else put in its folder. -->
+  <Target Name="ListFiles" AfterTargets="Publish">
+    <ItemGroup><Published Include="$(PublishDir)**/*" Exclude="$(PublishDir)files.txt" /></ItemGroup>
+    <WriteLinesToFile File="$(PublishDir)files.txt" Lines="@(Published->'%(RecursiveDir)%(Filename)%(Extension)')" Overwrite="true" />
+  </Target>
+
 </Project>

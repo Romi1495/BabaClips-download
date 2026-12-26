@@ -111,6 +111,9 @@ internal static class Updates
             throw new InvalidDataException("The update isn't the version it says it is, so it wasn't installed.");
 
         var fresh = New(Installed);
+        var bytes = Directory.EnumerateFiles(app, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+        if (SafeCopy.Free(Installed) is { } free && free < bytes + 100 * MB) // may be another drive than the one above
+            throw new IOException($"There isn't enough room for the update in {Path.GetDirectoryName(Installed)}. Free up 1 GB on that drive, then try again.");
         try
         {
             if (Directory.Exists(fresh)) Directory.Delete(fresh, recursive: true);
@@ -193,8 +196,29 @@ internal static class Updates
     {
         foreach (var folder in new[] { Downloads, Old(Installed), New(Installed) })
             for (var attempt = 0; Directory.Exists(folder) && attempt < 10; attempt++)
-                try { Directory.Delete(folder, recursive: true); }
+                try { if (folder == Old(Installed)) Discard(folder, Installed); else Directory.Delete(folder, recursive: true); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(2000); }
+    }
+
+    /// <summary>
+    /// Deletes a version that was replaced. files.txt, which every build has since 1.0.5, says which files are ours.
+    /// Anything else in there is yours, and goes to the folder that has the name now.
+    /// </summary>
+    internal static void Discard(string old, string now)
+    {
+        var list = Path.Combine(old, "files.txt");
+        if (File.Exists(list))
+        {
+            foreach (var ours in File.ReadLines(list).Where(f => File.Exists(Path.Combine(old, f)))) File.Delete(Path.Combine(old, ours));
+            foreach (var other in Directory.GetFiles(old, "*", SearchOption.AllDirectories).Where(f => f != list))
+            {
+                var to = Path.Combine(now, Path.GetRelativePath(old, other));
+                while (Path.Exists(to)) to += " (old)";
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Move(other, to);
+            }
+        }
+        Directory.Delete(old, recursive: true);
     }
 
     // ---- the swap, in the new version --------------------------------------
@@ -224,7 +248,7 @@ internal static class Updates
 
         try
         {
-            if (Directory.Exists(old)) Retry(() => Directory.Delete(old, recursive: true));
+            if (Directory.Exists(old)) Retry(() => Discard(old, target));
             RunAtSignIn($"\"{Environment.ProcessPath}\" update \"{target}\" recover");
             Retry(() => Directory.Move(target, old));
             try { Retry(() => Directory.Move(fresh, target)); }

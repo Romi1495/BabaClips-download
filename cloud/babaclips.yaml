@@ -14,6 +14,17 @@ Parameters:
     Type: String
     Description: Where AWS sends the $3 and $5 spending alerts.
     AllowedPattern: "[^@ ]+@[^@ ]+[.][^@ ]+"
+  RequestsToken:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: >-
+      A GitHub token that may only read and write issues in the private repository. Feature requests from the app
+      become issues there. Empty turns them off.
+  RequestsRepository:
+    Type: String
+    Default: Romi1495/BabaClips
+    AllowedPattern: "[A-Za-z0-9-]+/[A-Za-z0-9._-]+"
 
 Rules:
   RightRegion:
@@ -79,7 +90,8 @@ Resources:
         SigningBehavior: always
         SigningProtocol: sigv4
 
-  # CloudFront plans require a web ACL. It has no charge while the plan covers it.
+  # CloudFront plans require a web ACL. It has no charge while the plan covers it. The Free plan refuses a rate rule for
+  # one path, and then the whole stack update fails.
   Firewall:
     Type: AWS::WAFv2::WebACL
     Properties:
@@ -114,6 +126,17 @@ Resources:
             DomainName: !GetAtt Clips.RegionalDomainName
             OriginAccessControlId: !GetAtt OriginAccess.Id
             S3OriginConfig: {OriginAccessIdentity: ""}
+          - Id: requests
+            DomainName: !Select [2, !Split ["/", !GetAtt RequestsUrl.FunctionUrl]]
+            OriginAccessControlId: !GetAtt RequestsAccess.Id
+            CustomOriginConfig: {OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2]}
+        CacheBehaviors:
+          - PathPattern: /request # a clip ID has 10 characters, so it can't be one
+            TargetOriginId: requests
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE] # CloudFront has no smaller set with POST
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # AllViewerExceptHostHeader
         # The Free plan allows AWS-managed policies only.
         DefaultCacheBehavior:
           TargetOriginId: clips
@@ -153,6 +176,124 @@ Resources:
       AliasTarget:
         DNSName: !GetAtt Site.DomainName
         HostedZoneId: Z2FDTNDATAQYW2
+
+  # ---- feature requests ----------------------------------------------------
+  # The app sends a request to /request, and this turns it into an issue in the private repository. The app is
+  # public, so the token for GitHub can't be in it. Only CloudFront may call this, so the firewall always comes first.
+  RequestsAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-requests"
+        OriginAccessControlOriginType: lambda
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  RequestsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+
+  RequestsLog:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 30}
+
+  Requests:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Turns feature requests from BabaClips into GitHub issues.
+      Runtime: python3.13
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 20
+      Role: !GetAtt RequestsRole.Arn
+      LoggingConfig: {LogGroup: !Ref RequestsLog}
+      Environment:
+        Variables: {TOKEN: !Ref RequestsToken, REPOSITORY: !Ref RequestsRepository}
+      Code:
+        ZipFile: |
+          import base64, datetime, json, os, re, textwrap, urllib.request
+
+          API = "https://api.github.com/repos/"
+          LABEL = "feature request"
+          A_DAY = 30  # for everyone together, so nobody can fill the repository
+
+          def github(path, body=None):
+              request = urllib.request.Request(API + os.environ["REPOSITORY"] + path, json.dumps(body).encode() if body else None, {
+                  "Authorization": "Bearer " + os.environ["TOKEN"], "Accept": "application/vnd.github+json",
+                  "Content-Type": "application/json", "User-Agent": "babaclips-requests"})
+              with urllib.request.urlopen(request, timeout=8) as response:
+                  return json.load(response)
+
+          def clean(value, longest):
+              """Text from a stranger, without characters that hide or reorder other text. None if it isn't usable."""
+              if not isinstance(value, str) or len(value) > longest:
+                  return None
+              value = value.replace("\r\n", "\n").replace("\t", " ")
+              return "".join(c for c in value if c == "\n" or c.isprintable()).strip()
+
+          def issue(text, name, version):
+              lines = [f"From:    {name or 'no name given'}", f"Version: {version or 'unknown'}", ""]
+              for line in text.split("\n"):
+                  lines += textwrap.wrap(line, 90, break_long_words=False, break_on_hyphens=False) or [""]
+              # In a code block nothing works: no @mentions, links, pictures or HTML. The fence is longer than any in the text.
+              fence = "`" * max([3] + [len(run) + 1 for run in re.findall("`+", "\n".join(lines))])
+              return {"title": textwrap.shorten(text.split("\n")[0], 80, placeholder="...") or "Feature request",
+                      "body": "\n".join([fence + "text", *lines, fence]), "labels": [LABEL]}
+
+          def full():
+              newest = github(f"/issues?labels={LABEL.replace(' ', '%20')}&state=all&sort=created&direction=desc&per_page={A_DAY}")
+              yesterday = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
+              return len(newest) >= A_DAY and datetime.datetime.fromisoformat(newest[-1]["created_at"]) > yesterday
+
+          def answer(status):
+              return {"statusCode": status, "headers": {"Content-Type": "application/json"}, "body": "{}"}
+
+          def handler(event, context):
+              if event["requestContext"]["http"]["method"] != "POST":
+                  return answer(405)
+              try:
+                  body = event.get("body") or ""
+                  data = json.loads(base64.b64decode(body) if event.get("isBase64Encoded") else body)
+                  text, name, version = clean(data["text"], 2000), clean(data.get("name", ""), 60), clean(data.get("version", ""), 20)
+              except (ValueError, KeyError, TypeError, AttributeError):
+                  return answer(400)
+              if not text or name is None or version is None:
+                  return answer(400)
+              if not os.environ["TOKEN"]:
+                  return answer(503)
+              try:
+                  if full():
+                      return answer(429)
+                  github("/issues", issue(text, name.replace("\n", " "), version.replace("\n", " ")))
+              except OSError as problem:  # also what GitHub refuses, like a token that has expired
+                  print("GitHub:", problem)
+                  return answer(502)
+              return answer(201)
+
+  RequestsUrl:
+    Type: AWS::Lambda::Url
+    Properties: {TargetFunctionArn: !Ref Requests, AuthType: AWS_IAM}
+
+  # Lambda wants both of these for a call through a URL.
+  RequestsFromSite:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Requests
+      Action: lambda:InvokeFunctionUrl
+      Principal: cloudfront.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Site}"
+
+  RequestsFromSiteToo:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Requests
+      Action: lambda:InvokeFunction
+      Principal: cloudfront.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Site}"
 
   # ---- access for the app --------------------------------------------------
   # Can manage clips in this one bucket and nothing else in the account. No access key is created

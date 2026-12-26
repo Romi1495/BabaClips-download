@@ -112,10 +112,13 @@ public sealed class Settings
     /// How many kilobits a second a recording gets. Standard is 20 Mbps at 1080p60. More pixels and
     /// more frames need more, but less than proportionally, because neighbouring ones look alike.
     /// </summary>
-    public int BitrateKbps(int width, int height)
+    public int BitrateKbps(int width, int height) => BitrateKbps(Quality, width, height);
+
+    /// <summary>The same for another choice of detail, for the menu in Settings.</summary>
+    public int BitrateKbps(string quality, int width, int height)
     {
-        if (Quality.Equals("custom", StringComparison.OrdinalIgnoreCase)) return BitrateMbps * 1000;
-        var factor = Quality.ToLowerInvariant() switch { "small" => 0.5, "high" => 1.75, _ => 1.0 };
+        if (quality.Equals("custom", StringComparison.OrdinalIgnoreCase)) return BitrateMbps * 1000;
+        var factor = quality.ToLowerInvariant() switch { "small" => 0.5, "high" => 1.75, _ => 1.0 };
         var kbps = 20_000 * factor * Math.Pow(width * height / (1920.0 * 1080), 0.75) * Math.Pow(Fps / 60.0, 0.5);
         return (int)Math.Clamp(Math.Round(kbps / 500) * 500, 2_000, 200_000);
     }

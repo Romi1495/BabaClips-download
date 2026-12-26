@@ -86,6 +86,7 @@ try {
     # In the program's folder, so an update brings them too.
     Copy-Item (Join-Path $root 'friends/READ ME.txt') $published
     Copy-Item (Join-Path $root 'LICENSE') (Join-Path $published 'LICENSE.txt')
+    Add-Content (Join-Path $published 'files.txt') 'READ ME.txt', 'LICENSE.txt'
 
     Write-Host 'Making the installer...'
     $setup = Join-Path $out 'BabaClips-Setup.exe'

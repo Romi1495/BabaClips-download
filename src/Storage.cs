@@ -128,15 +128,21 @@ internal static partial class Storage
 
     /// <summary>
     /// Where clips go if you pick this folder. Every video under the clips folder shows up in the clip
-    /// window, so a drive or a folder with other things in it gets a BabaClips folder inside.
+    /// window, so a drive or a folder with other things in it gets a BabaClips folder inside. That can be
+    /// the one the program is in, and then it gets another name.
     /// </summary>
     public static string FolderFor(string picked)
     {
         var folder = new DirectoryInfo(picked);
-        var own = folder.Name.Equals("BabaClips", StringComparison.OrdinalIgnoreCase)
+        var own = folder.Name.Equals("BabaClips", StringComparison.OrdinalIgnoreCase) || folder.Name.Equals("BabaClips clips", StringComparison.OrdinalIgnoreCase)
             || (folder.Parent is not null && (!folder.EnumerateFileSystemInfos().Any() || HoldsClips(folder)));
-        return own ? folder.FullName : Path.Combine(folder.FullName, "BabaClips");
+        var chosen = own ? folder.FullName : Path.Combine(folder.FullName, "BabaClips");
+        return IsProgramFolder(chosen) ? chosen + " clips" : chosen;
     }
+
+    /// <summary>An update replaces that folder and removing BabaClips deletes it, so no clips may go in there.</summary>
+    public static bool IsProgramFolder(string folder) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>True for a clips folder: nothing but folders in it, and our files in one of those.</summary>
     private static bool HoldsClips(DirectoryInfo folder) =>

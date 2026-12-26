@@ -264,7 +264,7 @@ internal sealed class Tray
         {
             _engine.Log("The game seems to run as administrator, so Windows may keep its key presses from BabaClips");
             if (_warnedAbout != target.Exe)
-                Notify("Your keys may not work here", $"{GameName(target)} seems to run as administrator, and Windows then hides your key presses from BabaClips. You can let BabaClips run as administrator too, in Settings under Keys.", warning: true);
+                Notify("Your keys may not work here", $"{GameName(target)} seems to run as administrator, and Windows then hides your key presses from BabaClips. You can let BabaClips run as administrator too, in Settings under App.", warning: true);
             _warnedAbout = target.Exe;
         }
         UpdateIcon(NIM_MODIFY);
@@ -982,6 +982,7 @@ internal sealed class Tray
             since = _recording ? _recordingSince : (DateTime?)null,
             bookmarks = _engine is null ? _settings.RecordFullSessions : _bookmarks,
             problem = _engine is null ? _problem : null,
+            reinstall = _engine is null && _problem == Engine.FilesMissing && Updates.IsRelease, // a copy from .\install has no download
         });
         if (status == _lastStatus) return;
         _lastStatus = status;

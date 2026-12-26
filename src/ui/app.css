@@ -30,6 +30,9 @@
   --session: var(--nord15); /* full recordings, and the bookmarks in them */
   --danger: color-mix(in srgb, var(--nord11) 72%, white);
   --live: var(--nord11);    /* recording right now */
+  --problem: var(--nord13); /* something went wrong */
+  --now: color-mix(in srgb, var(--nord7) 88%, white); /* how things are, in the notes in Settings */
+  --app: color-mix(in srgb, var(--nord9) 72%, white); /* our own name there */
   --figures: "Bahnschrift", "DIN Alternate", "Inter", sans-serif;
   --text: "Segoe UI Variable Text", "Segoe UI", "Inter", sans-serif;
 
@@ -41,7 +44,7 @@
 html, body { height: 100% }
 body { margin: 0; display: grid; grid-template-columns: var(--shelf-width) minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); background: var(--room); color: var(--ink); font: 14px/1.4 var(--text); overflow: hidden; user-select: none }
 
-button, select, input { font: inherit; color: inherit }
+button, select, input, textarea { font: inherit; color: inherit }
 button { height: 2.25rem; padding: 0 .875rem; border: 0; border-radius: 6px; background: var(--raised); white-space: nowrap; transition: background-color .12s, color .12s, filter .12s }
 button:hover:not(:disabled) { background: var(--edge) }
 button:active:not(:disabled) { filter: brightness(.88) } /* the dip after a click is in app.js */
@@ -82,8 +85,10 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #status time { margin-left: .25rem; font: .9375rem/1 var(--figures); font-variant-numeric: tabular-nums }
 #status button { height: 1.75rem; padding: 0 .625rem; font-size: .8125rem }
 #status.ready i { background: var(--on) }
-#status.problem i { background: var(--live) }
+#status.problem { flex-wrap: wrap; background: color-mix(in srgb, var(--problem) 20%, var(--shelf)); box-shadow: inset 0 0 0 1px var(--problem) }
+#status.problem i { background: var(--problem) }
 #status.problem span { color: var(--ink); white-space: normal }
+#status.problem button { margin: 0 0 .25rem 1.25rem; background: var(--problem); color: var(--dark); font-weight: 600 }
 #status.starting i, #status.stopping i { background: var(--trim) }
 #status.recording, #status.finishing { background: color-mix(in srgb, var(--live) 34%, var(--shelf)); box-shadow: inset 0 0 0 1px var(--live) }
 #status.recording span, #status.finishing span { color: var(--ink) }
@@ -199,6 +204,7 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .clip .marks { flex: none; display: flex; align-items: center; gap: .1875rem; color: var(--session); font-size: .8125rem; font-weight: 600; font-variant-numeric: tabular-nums }
 .clip .marks svg { width: 1rem; height: 1rem; fill: currentColor; stroke: none }
 .clip em.game { flex: 0 1 auto; min-width: 0; margin-left: auto; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--game) 55%, transparent); color: var(--game); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.clip em.game.whole { flex: none }
 .clip em.shared { background: var(--on); color: var(--dark) }
 .clip em.session { background: var(--session); color: var(--dark) }
 .clip em.trim { background: var(--trim); color: var(--dark) }
@@ -359,8 +365,33 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .blank h1 { margin: 0 0 .5rem; font: 1.75rem/1.2 var(--figures) }
 .blank p { margin: 0; color: var(--soft) }
 .blank button { margin-top: 1rem }
+/* The first start. Each step has its own button, for what you may still have to set up. */
+#empty { max-width: 43rem; width: 100%; max-height: 100%; overflow-y: auto }
+#empty ol { margin: 1.25rem 0 .75rem; padding: 0; list-style: none; border-bottom: 1px solid var(--edge) }
+#empty li { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr) auto; grid-template-rows: auto 1fr; align-items: center; gap: 0 1rem; padding: 1rem 0; border-top: 1px solid var(--edge) }
+#empty li:nth-child(1) { --tone: var(--nord7) }  /* like Games in Settings */
+#empty li:nth-child(2) { --tone: var(--nord13) } /* When you save a clip */
+#empty li:nth-child(3) { --tone: var(--nord14) } /* Sharing */
+#empty i, #empty li button { grid-row: 1 / span 2 }
+#empty i { display: grid; place-items: center; height: 3.25rem; border-radius: 9px; background: color-mix(in srgb, var(--tone) 14%, var(--panel)); color: var(--tone); font-style: normal }
+#empty i:has(kbd) { box-shadow: inset 0 0 0 2px var(--tone), 0 3px 0 color-mix(in srgb, var(--tone) 60%, black) }
+#empty kbd { text-align: center; font: 700 1.5rem/1.1 var(--figures) }
+#empty kbd.long { font-size: .75rem }
+#empty svg { width: 1.75rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
+#empty li b { color: var(--tone); align-self: end; font-size: 1.0625rem; font-weight: 600 }
+#empty li p { grid-column: 2; align-self: start }
+#empty li button { grid-column: 3; margin: 0 }
+#start-medal { margin: 0 0 0 -.625rem }
+@media (max-width: 850px) {
+  #empty li button { grid-area: 3 / 2; justify-self: start; margin-top: .625rem }
+}
 
-#notice { position: fixed; z-index: 2; left: calc(50% + var(--shelf-width) / 2); top: calc(var(--bar) + 1.25rem); transform: translateX(-50%); display: flex; align-items: center; gap: .5rem; max-width: 34rem; padding: .625rem 1rem; border-radius: 6px; background: var(--nord6); color: var(--nord0); box-shadow: 0 6px 24px #0006; user-select: text }
+#notices { position: fixed; z-index: 2; left: calc(50% + var(--shelf-width) / 2); top: calc(var(--bar) + 1.25rem); transform: translateX(-50%); display: grid; justify-items: center; gap: .5rem; width: max-content; max-width: min(34rem, 100% - var(--shelf-width) - 2rem); pointer-events: none }
+#notices > div { display: flex; align-items: center; gap: .5rem; padding: .625rem 1rem; border-radius: 6px; background: var(--nord6); color: var(--nord0); box-shadow: 0 6px 24px #0006; user-select: text; pointer-events: auto }
+#notices #problem { padding-right: .5rem; background: var(--problem) }
+#problem button { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; background: none }
+#problem button:hover { background: color-mix(in srgb, var(--nord0) 18%, transparent) }
+#problem svg { width: 1.125rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round }
 #notice button { height: 1.75rem; color: var(--nord0); font-weight: 600; background: color-mix(in srgb, var(--nord0) 12%, transparent) }
 #notice button:hover { color: var(--nord0); background: color-mix(in srgb, var(--nord0) 22%, transparent) }
 
@@ -419,13 +450,18 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #open-settings:hover:not(:disabled) { background: var(--panel) }
 #open-settings[aria-current=true] { background: var(--raised); color: var(--ink) }
 #settings { grid-area: 2 / 2; container-type: inline-size; scrollbar-gutter: stable both-edges; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
-#settings header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; max-width: 46rem; margin: 0 auto; padding: 1.25rem 1.5rem .75rem; background: var(--room) }
+#settings header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; max-width: 46rem; margin: 0 auto; padding: 1.25rem 1.5rem .75rem; background: var(--room) }
+#tabs { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: .25rem }
+#tabs button { background: none; color: var(--soft) }
+#tabs button:hover { background: var(--panel); color: var(--ink) }
+#tabs [aria-selected=true] { background: var(--raised); box-shadow: inset 0 -2px 0 var(--next); color: var(--ink) }
 #settings h1 { margin: 0; font: 1.75rem/1.2 var(--figures) }
 /* In the middle of the space beside the list. Two columns once each is wide enough for a label and its control. */
 #options { max-width: 46rem; margin: 0 auto; padding: 0 1.5rem 2.5rem }
-@container (min-width: 62rem) {
+@container (min-width: 56rem) {
   #settings header, #options { max-width: 82rem }
-  #options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; align-items: start }
+  .page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; align-items: start }
+  .page:not(:has(> div + div)) { grid-template-columns: minmax(0, 46rem) } /* one column stays easy to read, and lines up with the tabs */
   #more { grid-column: 1 / -1 }
 }
 .group { box-shadow: var(--lift); margin-bottom: 1rem; padding: 1rem 1.25rem .375rem; border-radius: 8px; background: var(--panel) }
@@ -436,8 +472,10 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .group.sessions { --tone: var(--nord15) }
 .group.storage { --tone: var(--nord9) }
 .group.sound { --tone: var(--nord14) }
+.group.sharing { --tone: var(--nord14) }
 .group.games { --tone: var(--nord7) }
 .group.updates { --tone: var(--nord14) }
+.group.requests { --tone: var(--nord15) }
 #update-note { overflow-wrap: anywhere } /* it can hold a path */
 #mode { padding-bottom: 1rem }
 #mode label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 .75rem; margin-top: .625rem; padding: .75rem .875rem; border-radius: 9px; background: var(--room); box-shadow: inset 0 0 0 1px var(--edge); transition: background-color .12s }
@@ -455,6 +493,9 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .option :is(label, b) { font-weight: 600 }
 .option p { grid-column: 1; margin: .125rem 0 0; color: var(--soft); font-size: .8125rem }
 .option p:empty { display: none }
+#options em { font-style: normal } /* only a colour: bold is for headings, an underline for what you can click */
+#options em.now { color: var(--now) }
+#options em.app { color: var(--app) }
 .option > :last-child { grid-column: 2; grid-row: 1 / span 2 }
 .option:not(:has(p:not(:empty))) label { grid-row: 1 / span 2 }
 /* Pointing at a label lights up its control too, because the browser counts that as pointing at both. */
@@ -484,7 +525,7 @@ input[role=switch]:checked::before { transform: translateX(1.25rem); background:
 #usage .unshared { --tone: var(--play) }
 #usage .kept { --tone: var(--on) }
 #usage .imported { --tone: var(--edge) }
-#medal { width: 15rem }
+#medal, #connect { width: 15rem }
 #importing { padding: .25rem 0 .75rem }
 #importing:has(~ :not([hidden])) { border-bottom: 1px solid var(--edge) }
 .option:has(+ #importing:not([hidden])) { border-bottom: 0 }
@@ -508,9 +549,9 @@ input[role=switch]:checked::before { transform: translateX(1.25rem); background:
 #usage ul { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 0; padding: 0; list-style: none; font-size: .8125rem; color: var(--soft) }
 #usage li::before { content: ""; display: inline-block; width: .625rem; height: .625rem; margin-right: .375rem; border-radius: 2px; background: var(--tone) }
 #usage b { color: var(--ink); font-weight: 600 }
-#confirm { max-width: 28rem; padding: 1.25rem 1.5rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 40px #0008 }
-#confirm::backdrop { background: #1a1e26b3 }
-#confirm h2 { margin: 0 0 .5rem; font: 1.25rem var(--figures) }
+dialog { max-width: 28rem; padding: 1.25rem 1.5rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 40px #0008 }
+dialog::backdrop { background: #1a1e26b3 }
+dialog h2 { margin: 0 0 .5rem; font: 1.25rem var(--figures) }
 #confirm p { margin: 0 0 1.25rem; color: var(--soft); line-height: 1.5 }
 #choice { display: grid; grid-template-columns: 1fr auto; margin: 0 0 1.25rem; padding: .75rem .875rem; border-radius: 6px; background: var(--room) }
 #choice[hidden] { display: none }
@@ -528,6 +569,17 @@ input[role=switch]:checked::before { transform: translateX(1.25rem); background:
 #confirm form { display: flex; justify-content: flex-end; gap: .5rem }
 #confirm [value=yes] { background: var(--next); color: var(--dark); font-weight: 600 }
 #confirm [value=yes]:hover { background: color-mix(in srgb, var(--next) 82%, white) }
+#request { width: 28rem }
+#request label { display: block; margin-bottom: .375rem; font-weight: 600 }
+#request small { color: var(--soft); font-weight: 400 }
+#request :is(textarea, input) { display: block; width: 100%; margin-bottom: 1rem; padding: .5rem .75rem; border: 1px solid var(--edge); border-radius: 9px; background: var(--room); user-select: text }
+#request h2 { margin-bottom: .875rem }
+#request textarea { height: min(10rem, 100vh - 21rem); min-height: 4rem; max-height: 50vh; resize: vertical; line-height: 1.5 }
+#request p { margin: 0 0 1.25rem; color: var(--soft); font-size: .8125rem }
+#request #request-problem { color: var(--trim) }
+#request .main { background: var(--next); color: var(--dark); font-weight: 600 }
+#request .main:hover:not(:disabled) { background: color-mix(in srgb, var(--next) 82%, white) }
+#request form > div { display: flex; justify-content: flex-end; gap: .5rem }
 #confirm .danger { background: var(--nord11); color: var(--ink); font-weight: 600 }
 #confirm .danger:hover { background: color-mix(in srgb, var(--nord11) 80%, white) }
 #estimate { margin: .75rem 0; color: var(--ink) }

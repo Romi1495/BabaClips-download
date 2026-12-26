@@ -48,7 +48,7 @@ internal sealed class Library
     private ImportProgress? _import; // null if nothing is being imported
     private int _importing;          // 1 while it runs
     private volatile MedalPost[] _missed = []; // posts the last import couldn't download
-    private int _choosingFolder; // 1 while the folder window is open
+    private int _choosing; // 1 while a window to choose a folder or file is open
     private int _lookingUp; // 1 while characters are being looked up
     private string? _showing; // the clip in the player
     private NewVersion? _newVersion;
@@ -63,7 +63,7 @@ internal sealed class Library
     private JsonElement? _status; // from the tray: what is being captured
 
     private sealed record ClipView(string Id, string Name, string Game, string Kind, DateTime Saved, long Bytes,
-        double? Duration, int Width, int Height, string? Url, Played[] Played, bool Hevc, string? Title, double[] Bookmarks);
+        double? Duration, int Width, int Height, string? Url, Played[] Played, bool Hevc, string? Title, double[] Bookmarks, double? Frame);
 
     private Library()
     {
@@ -464,7 +464,8 @@ internal sealed class Library
             var parts = path.Trim('/').Split('/');
             switch ((c.Request.HttpMethod, parts))
             {
-                case ("GET", ["clips"]): await ReplyJson(c, new { clips = Clips(), connected = AwsAccount.Exists, Load().ClipSeconds, bookmarking = Load().RecordFullSessions }); break;
+                case ("GET", ["clips"]): await ReplyJson(c, new { clips = Clips(), connected = AwsAccount.Exists, Load().ClipSeconds, Load().ClipHotkey, bookmarking = Load().RecordFullSessions,
+                    games = Load().Games.Select(Uploader.ProgramName).Distinct() }); break;
                 case ("GET", ["update"]): await ReplyJson(c, UpdateView()); break;
                 case ("POST", ["update", "page"]):
                     Process.Start(new ProcessStartInfo(Updates.DownloadPage) { UseShellExecute = true })?.Dispose();
@@ -472,6 +473,10 @@ internal sealed class Library
                     break;
                 case ("POST", ["update", "look"]): await ReplyJson(c, UpdateView(await LookForUpdateAsync())); break;
                 case ("POST", ["update"]): StartUpdate(); await ReplyJson(c, new { }); break;
+                case ("POST", ["request"]):
+                    await (await JsonSerializer.DeserializeAsync<FeatureRequest>(c.Request.InputStream, Json))!.SendAsync(_quit.Token);
+                    await ReplyJson(c, new { });
+                    break;
                 case ("GET", ["status"]): await ReplyJson(c, new { status = _status }); break;
                 case ("POST", ["record"]): TellTray("record"); await ReplyJson(c, new { }); break;
                 case ("GET", ["cleanup"]): await ReplyJson(c, CleanUpPreview(c.Request.QueryString)); break;
@@ -481,6 +486,8 @@ internal sealed class Library
                 case ("GET", ["programs"]): await ReplyJson(c, Programs()); break;
                 case ("POST", ["hotkeys", "listen"]): TellTray("hotkeys-off"); await ReplyJson(c, new { }); break;
                 case ("POST", ["hotkeys", "resume"]): TellTray("hotkeys-on"); await ReplyJson(c, new { }); break;
+                case ("GET", ["sharing"]): await ReplyJson(c, await SharingViewAsync()); break;
+                case ("POST", ["connect"]): await ReplyJson(c, new { connected = await ConnectAsync() }); break;
                 case ("POST", ["choose-folder"]): await ReplyJson(c, new { folder = await ChooseFolderAsync() }); break;
                 case ("GET", ["move"]): await ReplyJson(c, MovePreview(c.Request.QueryString["to"]!)); break;
                 case ("POST", ["move", "retry"]): StartMoving(); await ReplyJson(c, new { }); break;
@@ -649,7 +656,7 @@ internal sealed class Library
             name.StartsWith("Session ") ? "session" : name.Contains("(trim") ? "trim" : "clip",
             f.LastWriteTimeUtc, f.Length, info?.Seconds, info?.Width ?? 1920, info?.Height ?? 1080, url,
             characters.GetValueOrDefault(f.Name) ?? [], info?.Hevc ?? false, titles.GetValueOrDefault(f.Name),
-            bookmarks.GetValueOrDefault(f.Name)?.Order().ToArray() ?? []);
+            bookmarks.GetValueOrDefault(f.Name)?.Order().ToArray() ?? [], info?.Frame);
     }
 
     /// <summary>Remembers which clip is in the player, and stops preparing the one before it.</summary>
@@ -718,7 +725,7 @@ internal sealed class Library
     {
         var title = (await JsonSerializer.DeserializeAsync<UploadRequest>(c.Request.InputStream, Json))?.Title?.Trim();
         if (!AwsAccount.Exists)
-            throw new InvalidOperationException("Connect first: right-click the BabaClips tray icon and choose Connect to share clips.");
+            throw new InvalidOperationException("Connect first, in Settings under Sharing.");
         if (!string.IsNullOrEmpty(title)) Titles.Set(path, title);
         Interlocked.Increment(ref _unfinished);
         _sending.AddOrUpdate(path, 1, (_, n) => n + 1);
@@ -753,6 +760,7 @@ internal sealed class Library
     {
         if (UploadHistory.Load().TryGetValue(path, out var clip))
         {
+            if (!AwsAccount.Exists) throw new InvalidOperationException("Connect first, in Settings under Sharing. Only your key can remove the link.");
             await new Uploader(AwsAccount.Load(), Load()).RemoveAsync(clip.Url, CancellationToken.None);
             UploadHistory.Set(path, null);
         }
@@ -775,6 +783,29 @@ internal sealed class Library
         var paths = new HashSet<string>(_sending.Keys, StringComparer.OrdinalIgnoreCase);
         if (_showing is { } path) paths.Add(path);
         return paths;
+    }
+
+    /// <summary>Asks for the key file and keeps the key if it works.</summary>
+    /// <returns>False if you didn't choose a file.</returns>
+    private async Task<bool> ConnectAsync()
+    {
+        var file = await PickAsync(() => OperatingSystem.IsWindows()
+            ? Shell.PickCsvAsync(Native.FindClipWindow(), "Choose the key file for sharing clips (.csv)")
+            : Task.FromResult(Environment.GetEnvironmentVariable("BABACLIPS_TEST_KEY")));
+        if (file is null) return false;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        (await AwsAccount.FromCsvAsync(file, timeout.Token)).Save();
+        return true;
+    }
+
+    /// <summary>How full the space for shared clips is. Only asked when Settings opens, because AWS has to be asked.</summary>
+    private static async Task<object> SharingViewAsync()
+    {
+        if (!AwsAccount.Exists) return new { connected = false };
+        var account = AwsAccount.Load();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var used = await new Aws(account.AccessKeyId, account.SecretAccessKey, account.Bucket).TotalBytesAsync(account.CountedPrefix, timeout.Token);
+        return new { connected = true, used, limitGb = account.LimitGb(Load()) };
     }
 
     /// <summary>What would be deleted right away if you chose these limits.</summary>
@@ -828,6 +859,7 @@ internal sealed class Library
             games = s.Games.Select(g => new { exe = g, name = Uploader.ProgramName(g) }),
             screen = new { width, height },
             output = new { width = outWidth, height = outHeight, kbps = s.BitrateKbps(outWidth, outHeight) },
+            bitrates = new[] { "small", "standard", "high", "custom" }.ToDictionary(q => q, q => s.BitrateKbps(q, outWidth, outHeight)),
             folder = s.ResolveOutputFolder(),
             s.ClipPopup, s.ClipSound,
             administrator = new { on = Administrator.IsOn(s), now = Environment.IsPrivilegedProcess },
@@ -918,22 +950,23 @@ internal sealed class Library
         return folder.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(current)), StringComparison.OrdinalIgnoreCase) ? null : folder;
     }
 
-    private async Task<string?> PickFolderAsync(string title, string startIn)
+    private Task<string?> PickFolderAsync(string title, string startIn) =>
+        PickAsync(() => OperatingSystem.IsWindows()
+        ? Shell.PickFolderAsync(Native.FindClipWindow(), title, startIn)
+        : Task.FromResult(Environment.GetEnvironmentVariable("BABACLIPS_TEST_FOLDER")));
+
+    private async Task<string?> PickAsync(Func<Task<string?>> pick)
     {
-        if (Interlocked.Exchange(ref _choosingFolder, 1) == 1) return null; // it's open already
-        try
-        {
-            return OperatingSystem.IsWindows()
-                ? await Shell.PickFolderAsync(Native.FindClipWindow(), title, startIn)
-                : Environment.GetEnvironmentVariable("BABACLIPS_TEST_FOLDER");
-        }
-        finally { Volatile.Write(ref _choosingFolder, 0); }
+        if (Interlocked.Exchange(ref _choosing, 1) == 1) return null; // it's open already
+        try { return await pick(); }
+        finally { Volatile.Write(ref _choosing, 0); }
     }
 
     /// <summary>Makes the folder and tries writing to it, so you hear about a problem now and not after a match.</summary>
     private static string CheckFolder(string folder)
     {
         if (!Path.IsPathFullyQualified(folder)) throw new InvalidDataException("Choose a folder on a drive.");
+        if (Storage.IsProgramFolder(folder) || SafeCopy.IsInside(folder, AppContext.BaseDirectory)) throw new InvalidDataException("BabaClips itself is in that folder. Choose another one for your clips.");
         try
         {
             Directory.CreateDirectory(folder);

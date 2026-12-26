@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const [token, startAt] = location.hash.slice(1).split('/');
-const FRAME = 1 / 60, SHORTEST = 0.1, LONGEST_SHARE = 600, BIG_SHARE = 500; // seconds, and MB that ask before uploading
+const SHORTEST = 0.1, LONGEST_SHARE = 600, BIG_SHARE = 500; // seconds, and MB that ask before uploading
 
 const video = $('video'), strip = $('strip'), film = $('film');
 let clips = [], connected = false, clip = null;
@@ -32,13 +32,15 @@ for (const name of ['dragover', 'drop']) addEventListener(name, e => e.preventDe
 // ---- server ----------------------------------------------------------------
 
 async function call(path, body) {
+  const method = body === undefined ? 'GET' : 'POST', task = `${method} ${path.split(/[/?]/)[1]}`;
   const response = await fetch(path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method,
     headers: { 'X-Token': token },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'BabaClips stopped responding. Close this window and open it again.');
+  }).catch(() => null);
+  const data = await response?.json().catch(() => null) ?? {};
+  if (!response?.ok) throw Object.assign(new Error(data.error || 'BabaClips stopped responding. Close this window and open it again.'), { task });
+  if (task === failedTask) hideProblem(); // it worked this time
   return data;
 }
 const media = (kind, id) => `/${kind}/${id}?k=${token}`;
@@ -52,29 +54,31 @@ events.onmessage = e => {
   if (m.type === 'move') {
     if (!m.move && options?.move) say('Your clips are in the new folder now');
     if (options) { options.move = m.move; paintMove(); }
-    if (m.move?.state === 'stuck' && !inSettings()) say(`Some clips haven't moved yet. ${m.move.problem}`);
+    if (m.move?.state === 'stuck' && !inSettings()) fail(`Some clips haven't moved yet. ${m.move.problem}`, 'POST move');
   }
   if (m.type === 'import') {
     if (options) { options.import = m.import ?? null; options.missed = m.missed ?? []; paintImport(); }
     const took = m.takenOut ? `Took out ${count(m.takenOut, 'clip')}. ` : '';
-    if (!m.import) say(m.missed.length && !m.problem ? `${took}Imported ${count(m.count, 'clip')} from Medal. ${count(m.missed.length, 'post')} couldn't be downloaded. Settings lists ${m.missed.length === 1 ? 'it' : 'them'}.`
+    const tell = m.problem || m.missed?.length ? text => fail(text, 'POST medal') : say;
+    if (!m.import) tell(m.missed.length && !m.problem ? `${took}Imported ${count(m.count, 'clip')} from Medal. ${count(m.missed.length, 'post')} couldn't be downloaded. Settings lists ${m.missed.length === 1 ? 'it' : 'them'}.`
       : m.problem ? `${took}Imported ${count(m.count, 'clip')} from Medal, but not all of them. ${m.problem} Import again to get the rest.`
       : m.takenOut && !m.count ? `Took out ${count(m.takenOut, 'clip')}. Medal still has ${m.takenOut === 1 ? 'it' : 'them'}.` : `${took}Imported ${count(m.count, 'clip')} from Medal`);
   }
-  if (m.type === 'update') { paintUpdate(m); if (m.problem) say(m.problem); }
+  if (m.type === 'update') { paintUpdate(m); if (m.problem) fail(m.problem, 'POST update'); }
   if (m.type === 'notice') say(m.message);
   if (m.type === 'progress') { uploading.set(m.id, m.percent); preparing = m.preparing ? m.id : ''; paintActions(); }
   if (m.type === 'preparing' && m.id === clip?.id && !playsAsIs(clip)) {
     if (m.ready) { $('making').hidden = true; video.src = media('playable', clip.id); paintFilm(); }
     else sayMaking(m.problem ?? `Getting the picture ready, ${m.percent}%`);
   }
-  if (m.type === 'failed') { uploading.delete(m.id); paintActions(); say(m.message); }
+  if (m.type === 'failed') { uploading.delete(m.id); paintActions(); fail(m.message, 'POST upload'); }
   if (m.type === 'uploaded') {
     uploading.delete(m.id);
     titles.delete(m.id);
     refresh();
     copy(m.id, m.url, 'Shared. The link is on your clipboard.');
-    if (m.warning) setTimeout(() => say(m.warning), 4000);
+    if (m.warning) fail(m.warning, 'POST unshare');
+    if (inSettings()) loadSharing();
   }
 };
 addEventListener('focus', () => refresh());
@@ -83,12 +87,10 @@ addEventListener('focus', () => refresh());
 
 async function refresh(select) {
   let data;
-  try { data = await call('/clips'); } catch (e) { say(e.message); return; }
+  try { data = await call('/clips'); } catch (e) { fail(e); return; }
   clips = data.clips;
   ({ connected, clipSeconds, bookmarking } = data);
-  $('empty').querySelector('p').textContent = bookmarking
-    ? 'Open a game and it records by itself. Press your key after a good play to bookmark it. The recording shows up here once the game closes.'
-    : 'Open a game and press your clip key after a good play. It shows up here on its own.';
+  if (!clips.length) paintStart(data);
   const asked = clips.find(c => c.id === select);
   if (asked && !matches(asked)) filter.kind = ''; // a trim you just made shouldn't be hidden
   if (asked && !found(asked)) closeSearch();
@@ -103,6 +105,30 @@ async function refresh(select) {
     paintActions();
   }
 }
+/** What you see until there's a clip. */
+function paintStart({ games, clipHotkey }) {
+  const named = games.length > 6 ? [...games.slice(0, 5), `${games.length - 5} more`] : games;
+  $('start-games').textContent = games.length
+    ? `${new Intl.ListFormat('en').format(named)} ${games.length === 1 ? 'works' : 'work'} right away. Add any other game once, while it's open.`
+    : 'No games are on your list yet. Add one once, while it\'s open.';
+  const key = showKey(clipHotkey), tilde = clipHotkey === 'Tilde';
+  $('start-key').textContent = tilde ? '~' : key;
+  $('start-key').className = !tilde && key.length > 2 ? 'long' : '';
+  $('start-press').textContent = `Press ${tilde ? '~' : key} after a good play`;
+  $('start-does').textContent = (tilde ? 'It\'s the key left of 1. ' : '') + (bookmarking
+    ? 'It bookmarks the moment. The whole game is recorded, and shows up here once you close it.'
+    : `It saves the last ${lengthName(clipSeconds)}, and the clip shows up here.`);
+  $('start-share').textContent = connected ? 'Share puts the clip online and copies its link.' : 'Sharing needs the key file you were sent. Everything else works without it.';
+  $('start-connect').hidden = connected;
+}
+async function settingsAt(id) {
+  await showSettings(id);
+  $(id).scrollIntoView({ block: 'center' });
+}
+$('start-add').onclick = () => settingsAt('add-game');
+$('start-change').onclick = () => settingsAt('clip-key');
+$('start-connect').onclick = async () => { if (await connect()) refresh(); };
+$('start-medal').onclick = async () => { await settingsAt('medal'); $('medal').click(); };
 const titleOf = c => titles.get(c.id) ?? c.title ?? '';
 const playedAs = c => [...new Set(c.played.map(p => p.character))].join(', ');
 const timeOf = c => new Date(c.saved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -112,9 +138,9 @@ const labelOf = c => titleOf(c) || playedAs(c) || timeOf(c);
 // What the two filters are set to. Empty means everything.
 const filter = { game: '', kind: '' };
 
-// A shared trim counts as both trimmed and posted.
+// A shared trim counts as both trimmed and shared.
 const matches = (c, { game, kind } = filter) => (!game || c.game === game)
-  && (!kind || (kind === 'posted' ? !!c.url : c.kind === kind));
+  && (!kind || (kind === 'shared' ? !!c.url : c.kind === kind));
 const visible = () => clips.filter(c => matches(c) && found(c));
 
 function paintShelf() {
@@ -142,11 +168,11 @@ function paintShelf() {
       matches.set(p.match ?? p, [total[0] + p.kills, total[1] + p.deaths, total[2] + p.assists]);
     }
     const score = [...matches.values()].map(total => total.join('/')).join(', ');
-    first.append(make('b', { textContent: called, title: called === time ? '' : called }), make('em', { className: 'game', textContent: shortNames[c.game] ?? c.game, title: c.game }));
+    first.append(make('b', { textContent: called, title: called === time ? '' : called }), gameTag(c.game));
     if (who && who !== called) kinds.append(make('span', { className: 'who', textContent: who, title: who }));
     if (score) kinds.append(make('span', { className: 'score', textContent: score, title: `Kills, deaths and assists: ${score}` }));
     else if (called !== time) kinds.append(make('time', { textContent: time })); // a score already tells recordings apart
-    if (c.kind !== 'clip') kinds.append(make('em', { className: c.kind, textContent: c.kind === 'trim' ? 'Trim' : 'Full session' }));
+    if (c.kind !== 'clip') kinds.append(make('em', { className: c.kind, textContent: c.kind === 'trim' ? 'Trim' : 'Full recording' }));
     if (c.kind === 'session' && c.bookmarks.length) {
       const marks = make('span', { className: 'marks', textContent: c.bookmarks.length, title: count(c.bookmarks.length, 'bookmark') });
       marks.prepend(line(PAW));
@@ -167,10 +193,16 @@ function paintShelf() {
   list.scrollTop = scroll;
   if (focused) list.querySelector(`[data-id="${focused}"]`)?.focus();
 }
+function gameTag(game) {
+  const text = shortNames[game] ?? game, tag = make('em', { className: 'game', textContent: text, title: game });
+  tag.classList.toggle('whole', text.length <= 9); // a long title gives way to it, not the other way round
+  return tag;
+}
 $('show-all').onclick = () => { filter.game = filter.kind = ''; closeSearch(); paintShelf(); open(visible()[0] ?? null); };
 
 function open(next) {
   clip = next;
+  if (failedTask === 'play') hideProblem();
   hideSettings();
   for (const row of document.querySelectorAll('.clip')) row.setAttribute('aria-current', row.dataset.id === clip?.id);
   document.querySelector('.clip[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
@@ -224,10 +256,10 @@ const gameSymbols = {
 // The colours are the ones of the tags in the list.
 const types = {
   '': { name: 'All types', short: 'All types', color: 'var(--ink)', symbol: ALL },
-  session: { name: 'Full sessions', short: 'Full', color: 'var(--session)', symbol: 'M3.5 5.5h17v13h-17zM7.5 5.5v13M16.5 5.5v13M3.5 9.8h4M3.5 14.2h4M16.5 9.8h4M16.5 14.2h4' },
-  clip: { name: 'Untrimmed clips', short: 'Untrimmed', color: 'var(--play)', symbol: 'M3.5 6h12v12h-12zM15.5 10.5l5-3v9l-5-3' },
+  session: { name: 'Full recordings', short: 'Full', color: 'var(--session)', symbol: 'M3.5 5.5h17v13h-17zM7.5 5.5v13M16.5 5.5v13M3.5 9.8h4M3.5 14.2h4M16.5 9.8h4M16.5 14.2h4' },
+  clip: { name: 'Clips', short: 'Clips', color: 'var(--play)', symbol: 'M3.5 6h12v12h-12zM15.5 10.5l5-3v9l-5-3' },
   trim: { name: 'Trimmed clips', short: 'Trimmed', color: 'var(--trim)', symbol: 'M3.5 6.5a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M3.5 17.5a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M8.2 8L20 17M8.2 16L20 7' },
-  posted: { name: 'Posted clips', short: 'Posted', color: 'var(--on)', symbol: 'M10 14a4 4 0 005.7 0l3-3A4 4 0 0013 5.3l-1.3 1.3M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.7l1.3-1.3' },
+  shared: { name: 'Shared clips', short: 'Shared', color: 'var(--on)', symbol: 'M10 14a4 4 0 005.7 0l3-3A4 4 0 0013 5.3l-1.3 1.3M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.7l1.3-1.3' },
 };
 
 function line(path) {
@@ -259,7 +291,8 @@ const countWith = change => clips.filter(c => matches(c, { ...filter, ...change 
 
 function paintFilters() {
   $('filters').hidden = !clips.length;
-  const games = new Set(clips.map(c => c.game)).size, { game, kind } = filter, shown = count(countWith({}), 'clip');
+  const games = new Set(clips.map(c => c.game)).size, { game, kind } = filter, n = countWith({});
+  const shown = kind ? count(n, kind === 'session' ? 'recording' : 'clip') : `${n} in all`; // "Clips" is one of the types
   const paint = (id, badge, name, detail, title, tone) => {
     const text = make('span', {});
     text.append(make('b', { textContent: name }), make('small', { textContent: detail }));
@@ -461,7 +494,7 @@ $('search').addEventListener('keydown', e => {
 });
 // First in line, because an open menu keeps its keys to itself.
 addEventListener('keydown', e => {
-  if (listening || $('confirm').open) return;
+  if (listening || asking()) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); }
   else if (e.key === 'Escape' && searching() && !inSettings() && !$('search').contains(e.target)) closeSearch();
 }, true);
@@ -487,25 +520,26 @@ function paintStatus(next) {
   does.textContent = says[0];
   what.textContent = says[1];
   clock.hidden = status.state !== 'recording';
-  button.hidden = !['ready', 'recording'].includes(status.state);
-  button.textContent = status.state === 'recording' ? 'Stop' : 'Record';
-  button.title = status.state === 'recording' ? 'Stop and save the full recording' : 'Record everything from now on';
+  button.hidden = !['ready', 'recording'].includes(status.state) && !status.reinstall;
+  button.textContent = status.reinstall ? 'Download BabaClips' : status.state === 'recording' ? 'Stop' : 'Record';
+  button.title = status.reinstall ? 'Opens the download page' : status.state === 'recording' ? 'Stop and save the full recording' : 'Record everything from now on';
   tick();
 }
 function tick() {
   if (status?.state === 'recording') $('status').querySelector('time').textContent = brief((Date.now() - new Date(status.since)) / 1000);
 }
 setInterval(tick, 1000);
-$('status').querySelector('button').onclick = () => call('/record', {}).catch(e => say(e.message));
+$('status').querySelector('button').onclick = () => call(status.reinstall ? '/update/page' : '/record', {}).catch(e => fail(e));
 
 // ---- player ----------------------------------------------------------------
 
 const length = () => clip?.duration || 0;
+const frame = () => clip?.frame ?? 1 / 60; // how long one lasts, in seconds
 const trimmed = () => trimIn > 0.001 || trimOut < length() - 0.001;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 function seek(t) {
-  video.currentTime = clamp(t, 0, Math.max(0, length() - FRAME));
+  video.currentTime = clamp(t, 0, Math.max(0, length() - frame() / 2)); // halfway the last frame, so it shows
   paintHead(video.currentTime);
   wake(); // the time is in the player's controls
 }
@@ -514,7 +548,7 @@ function toggle() {
   if (!video.paused) { video.pause(); return; }
   pastTrim = false;
   // Play what will be kept: restart from the trim if we're outside it or at its end.
-  if (video.currentTime < trimIn - FRAME || video.currentTime >= trimOut - FRAME * 2) seek(trimIn);
+  if (video.currentTime < trimIn - frame() || video.currentTime >= trimOut - frame() * 2) seek(trimIn);
   video.play().catch(() => {});
 }
 // Clicking the picture shows for a moment what the click did. Windows' animation setting turns it off.
@@ -557,7 +591,7 @@ $('full').ariaLabel = 'Fullscreen';
 $('full').title = 'Fullscreen (F)';
 
 video.onseeked = video.onloadeddata = () => { paintHead(video.currentTime); paintGlow(); };
-video.onerror = () => { if (video.getAttribute('src') && !cantShow()) say("This clip couldn't be played."); };
+video.onerror = () => { if (video.getAttribute('src') && !cantShow()) fail("This clip couldn't be played.", 'play'); };
 video.onloadedmetadata = () => { if (!video.videoWidth) cantShow(); };
 
 // Edge plays H.265, which Medal often uses, only with an extension from Microsoft's store. Without it you'd get the sound
@@ -582,7 +616,7 @@ async function prepare(c) {
 
 function follow() {
   if (video.paused) return;
-  if (!pastTrim && video.currentTime >= trimOut - FRAME / 2) { video.pause(); seek(trimOut - FRAME); return; }
+  if (!pastTrim && video.currentTime >= trimOut - frame() / 2) { video.pause(); seek(trimOut - frame()); return; }
   paintHead(video.currentTime);
   if (performance.now() - glowed > 200 && !calm.matches) paintGlow(.2);
   requestAnimationFrame(follow);
@@ -697,9 +731,9 @@ function drag(element, move, done) {
 }
 // Dragging a handle shows the frame you're cutting on.
 drag($('in'), e => { setTrim(clamp(timeAt(e.clientX), 0, trimOut - SHORTEST), trimOut); seek(trimIn); });
-drag($('out'), e => { setTrim(trimIn, clamp(timeAt(e.clientX), trimIn + SHORTEST, length())); seek(trimOut - FRAME); });
+drag($('out'), e => { setTrim(trimIn, clamp(timeAt(e.clientX), trimIn + SHORTEST, length())); seek(trimOut - frame()); });
 // Picking a new time keeps a playing clip playing. Past the end of the trim, that means to the end of the clip.
-const playOn = () => { pastTrim = video.currentTime >= trimOut - FRAME; video.play().catch(() => {}); };
+const playOn = () => { pastTrim = video.currentTime >= trimOut - frame(); video.play().catch(() => {}); };
 drag(strip, e => seek(timeAt(e.clientX)), playOn);
 // The timeline on the picture always covers the whole recording, so a zoomed filmstrip moves along. Its knob is 12 pixels wide.
 drag($('position'), e => { const r = $('position').getBoundingClientRect(); seek(clamp((e.clientX - r.left - 6) / (r.width - 12), 0, 1) * length()); reveal(video.currentTime); }, playOn);
@@ -728,13 +762,25 @@ strip.addEventListener('wheel', e => {
   view(t - (t - from) / span * next, next);
 }, { passive: false });
 
-for (const [el, get, set] of [[$('in'), () => trimIn, setIn], [$('out'), () => trimOut, setOut]])
+const frameAt = t => Math.floor((t + .0003) / frame()); // a time read back can be a hair before the frame it's on
+const middle = t => (frameAt(t) + .5) * frame(); // the player goes here, because files round the start of a frame
+/** Where a key takes this time, or undefined for any other key. By character, so "," and "." work wherever a keyboard has them. */
+function moved(t, e) {
+  const frames = { ',': -1, '.': 1 }[e.key];
+  if (frames) return (frameAt(t) + frames) * frame();
+  const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  return by && t + by * (e.shiftKey ? 1 : 5);
+}
+// A handle stops at the other one, as when you drag it.
+for (const [el, get, set] of [
+  [$('in'), () => trimIn, t => setTrim(clamp(t, 0, trimOut - SHORTEST), trimOut)],
+  [$('out'), () => trimOut, t => setTrim(trimIn, clamp(t, trimIn + SHORTEST, length()))]])
   el.addEventListener('keydown', e => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!step) return;
+    const t = moved(get(), e);
+    if (t === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault(); e.stopPropagation();
-    set(get() + step * (e.shiftKey ? 1 : FRAME));
-    seek(el.id === 'in' ? trimIn : trimOut - FRAME);
+    set(t);
+    seek(middle(el.id === 'in' ? trimIn : trimOut - frame()));
   });
 
 // ---- bookmarks -------------------------------------------------------------
@@ -745,7 +791,7 @@ const AFTER = 5;
 let mark = -1;   // the one you went to last
 let wide = null; // what the strip showed before trimming around one zoomed in
 
-const marksOf = c => c?.duration ? c.bookmarks.filter(t => t <= c.duration + 1).map(t => Math.min(t, c.duration - FRAME)) : [];
+const marksOf = c => c?.duration ? c.bookmarks.filter(t => t <= c.duration + 1).map(t => Math.min(t, c.duration - (c.frame ?? 1 / 60))) : [];
 function drawMarks() {
   $('marks').replaceChildren(...marksOf(clip).map((t, i) => {
     const el = make('button', { title: `Bookmark at ${brief(t)}`, ariaLabel: `Go to the bookmark at ${brief(t)}` });
@@ -773,7 +819,7 @@ function goTo(i) {
   const all = marksOf(clip), t = all[i];
   if (t === undefined) return;
   mark = i;
-  pastTrim = t >= trimOut - FRAME;
+  pastTrim = t >= trimOut - frame();
   seek(t);
   reveal(t);
   paintMarks();
@@ -781,7 +827,7 @@ function goTo(i) {
 /** From the one you're at, or else from where you are in the recording. */
 function stepMark(by) {
   const all = marksOf(clip), now = video.currentTime;
-  goTo(mark >= 0 ? mark + by : by > 0 ? all.findIndex(t => t > now + FRAME) : all.findLastIndex(t => t < now - FRAME));
+  goTo(mark >= 0 ? mark + by : by > 0 ? all.findIndex(t => t > now + frame()) : all.findLastIndex(t => t < now - frame()));
 }
 function trimMark() {
   const t = marksOf(clip)[mark];
@@ -825,7 +871,7 @@ async function drawFilm() {
   }
   for (let i = 0; i < tiles; i++) {
     if (job !== filmJob) return;
-    reel.currentTime = clamp(from + (i + 0.5) / tiles * (to - from), 0, length() - FRAME);
+    reel.currentTime = clamp(from + (i + 0.5) / tiles * (to - from), 0, length() - frame());
     if (!await once(reel, 'seeked') || job !== filmJob) return;
     const high = tile * clip.height / clip.width; // cover the tile, keeping proportions
     const drawnH = Math.max(film.height, high), drawnW = drawnH * clip.width / clip.height;
@@ -869,7 +915,7 @@ function paintActions() {
 async function trim() {
   $('save').disabled = $('share').disabled = true;
   try { return await call(`/trim/${clip.id}`, { start: trimIn, end: trimOut }); }
-  catch (e) { say(e.message); paintActions(); return null; }
+  catch (e) { fail(e); paintActions(); return null; }
 }
 $('save').onclick = async () => {
   const saved = await trim();
@@ -879,8 +925,11 @@ $('save').onclick = async () => {
 };
 $('share').onclick = async () => {
   if (clip.url && !trimmed()) { copy(clip.id, clip.url, 'Link copied.'); return; }
-  if (!connected) { say('Connect first: right-click the BabaClips tray icon and choose Connect to share clips.'); return; }
   let id = clip.id;
+  if (!connected) {
+    const why = 'Choose the key file (.csv) you were sent. You only do this once. BabaClips keeps its own encrypted copy, so you can delete the file afterward. Without a key file, everything except sharing still works.';
+    if (!await sure('Connect to share clips', why, 'Choose key file', false) || !await connect() || clip?.id !== id) return;
+  }
   const title = $('title').value, part = trimOut - trimIn, mb = clip.bytes / 1e6 * part / length();
   if (mb > BIG_SHARE) {
     const what = trimmed() ? 'this trim' : clip.kind === 'session' ? 'the whole recording' : 'the whole clip';
@@ -897,14 +946,29 @@ $('share').onclick = async () => {
   uploading.set(id, 0);
   paintActions();
   try { await call(`/upload/${id}`, { title }); }
-  catch (e) { uploading.delete(id); paintActions(); say(e.message); }
+  catch (e) { uploading.delete(id); paintActions(); fail(e); }
 };
+/** Windows asks for the key file, and BabaClips keeps the key if AWS accepts it. */
+async function connect() {
+  const buttons = [$('share'), $('connect'), $('start-connect')];
+  for (const button of buttons) button.disabled = true;
+  try {
+    if (!(await call('/connect', {})).connected) return false;
+    connected = true;
+    say('Connected. You can delete the key file now.');
+    return true;
+  } catch (e) { fail(e); return false; }
+  finally {
+    for (const button of buttons) button.disabled = false;
+    paintActions();
+  }
+}
 $('title').oninput = () => titles.set(clip.id, $('title').value);
 $('title').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('title').blur(); }; // saves it, and gives the keys back to the player
 $('title').onchange = async () => { // when you leave the field or press Enter
   for (const [id, title] of [...titles]) {
     try { await call(`/title/${id}`, { title }); }
-    catch (e) { say(e.message); continue; }
+    catch (e) { fail(e); continue; }
     const c = clips.find(c => c.id === id);
     if (c) c.title = title.trim();
     if (titles.get(id) === title) titles.delete(id); // you may be typing again already
@@ -916,34 +980,49 @@ $('title').onchange = async () => { // when you leave the field or press Enter
 let pressing = false;
 addEventListener('pointerdown', () => { pressing = true; }, true);
 for (const over of ['pointerup', 'pointercancel']) addEventListener(over, () => { pressing = false; }, true);
-$('reveal').onclick = () => call(`/reveal/${clip.id}`, {}).catch(e => say(e.message));
+$('reveal').onclick = () => call(`/reveal/${clip.id}`, {}).catch(e => fail(e));
 $('unshare').onclick = async () => {
   const target = clip;
-  try { await call(`/unshare/${target.id}`, {}); } catch (e) { say(e.message); return; }
+  if (!await sure('Remove the link?', 'Links you already sent stop working within 5 minutes, and sharing again makes a new one. The clip stays on this PC.', 'Remove link')) return;
+  try { await call(`/unshare/${target.id}`, {}); } catch (e) { fail(e); return; }
   await refresh();
   say('Link removed. It stops working within 5 minutes.');
 };
 $('delete').onclick = async () => {
-  const target = clip, shown = visible(), at = shown.findIndex(c => c.id === target.id);
-  open(shown[at + 1] ?? shown[at - 1] ?? null); // let go of the file first
-  try { await call(`/delete/${target.id}`, {}); } catch (e) { say(e.message); refresh(target.id); return; }
+  const target = clip;
+  let linked = !!target.url;
+  if (linked) {
+    const what = target.kind === 'session' ? 'recording' : 'clip';
+    const answer = await sure(`Delete this ${what} and its link?`, `You shared this ${what}. If you keep the link, people can still watch it, but BabaClips can't remove the link anymore unless you put the file back. The file goes to the Recycle Bin either way.`, 'Delete both', true, 'Keep the link');
+    if (!answer) return;
+    if (answer !== 'other') {
+      $('delete').disabled = $('unshare').disabled = true;
+      try { await call(`/unshare/${target.id}`, {}); linked = false; }
+      catch (e) { fail(`Nothing was deleted, because the link couldn't be removed. ${e.message}`, e.task); return; }
+      finally { $('unshare').disabled = false; paintActions(); }
+    }
+  }
+  const shown = visible(), at = shown.findIndex(c => c.id === target.id);
+  if (clip?.id === target.id) open(shown[at + 1] ?? shown[at - 1] ?? null); // let go of the file first
+  try { await call(`/delete/${target.id}`, {}); } catch (e) { fail(e); refresh(target.id); return; }
   await refresh();
-  say(target.url ? 'Moved to the Recycle Bin. Its link still works.' : 'Moved to the Recycle Bin.');
+  say(linked ? 'Moved to the Recycle Bin. Its link still works.' : target.url ? 'Moved to the Recycle Bin, and its link is removed.' : 'Moved to the Recycle Bin.');
 };
 $('play').onclick = toggle;
 video.onclick = () => { toggle(); cue(); };
 video.ondblclick = () => $('full').click(); // its two clicks play and pause again
 $('set-in').onclick = () => setIn(video.currentTime);
-$('set-out').onclick = () => setOut(video.currentTime + FRAME); // keep the frame you're looking at
+$('set-out').onclick = () => setOut((frameAt(video.currentTime) + 1) * frame()); // keep the frame you're looking at
 $('reset').onclick = () => { setTrim(0, length()); if (wide) view(...wide); wide = null; };
 
 addEventListener('keydown', e => {
-  if (!clip || inSettings() || $('confirm').open || e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input:not([type=range]), #filters button')) return;
-  const step = e.shiftKey ? 1 : FRAME, shown = visible(), at = shown.findIndex(c => c.id === clip.id);
+  if (!clip || inSettings() || asking() || e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input:not([type=range]), #filters button')) return;
+  const shown = visible(), at = shown.findIndex(c => c.id === clip.id);
+  const stepFrame = () => { video.pause(); seek(middle(moved(video.currentTime, e))); };
+  const jump = () => { const playing = !video.paused; seek(moved(video.currentTime, e)); reveal(video.currentTime); if (playing) playOn(); };
   const keys = {
     ' ': () => { if (!e.repeat) toggle(); },
-    ArrowLeft: () => { video.pause(); seek(video.currentTime - step); },
-    ArrowRight: () => { video.pause(); seek(video.currentTime + step); },
+    ',': stepFrame, '.': stepFrame, ArrowLeft: jump, ArrowRight: jump,
     ArrowUp: () => shown[at - 1] && open(shown[at - 1]),
     ArrowDown: () => shown[at + 1] && open(shown[at + 1]),
     m: () => { if (!e.repeat) { $('mute').click(); wake(); } },
@@ -951,7 +1030,7 @@ addEventListener('keydown', e => {
     Escape: isFull() && leaveFull,
     b: () => stepMark(e.shiftKey ? -1 : 1), t: trimMark,
     i: () => $('set-in').click(), o: () => $('set-out').click(),
-    Home: () => seek(trimIn), End: () => seek(trimOut - FRAME),
+    Home: () => seek(trimIn), End: () => seek(trimOut - frame()),
     Delete: () => { if (!e.repeat && !$('delete').disabled) $('delete').click(); },
   };
   const act = keys[e.key.length === 1 ? e.key.toLowerCase() : e.key];
@@ -983,6 +1062,18 @@ function say(text, action, act) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { $('notice').hidden = true; }, action ? 12000 : Math.max(3500, text.length * 70));
 }
+/** Something went wrong. It stays until you close it, or until the same thing works. */
+let failedTask = '';
+function fail(problem, task = problem.task ?? '') {
+  $('problem').firstElementChild.textContent = problem.message ?? problem;
+  $('problem').hidden = false;
+  failedTask = task;
+}
+function hideProblem() {
+  $('problem').hidden = true;
+  failedTask = '';
+}
+$('problem').querySelector('button').onclick = hideProblem;
 let copied = null, copiedTimer = 0; // the clip whose button says "Link copied" for a moment
 async function copy(id, url, done) {
   const write = async text => {
@@ -1035,7 +1126,7 @@ function paintUpdate(now) {
 function paintVersion() {
   if (!options) return;
   const { update, looked } = updates, button = $('look-for-update');
-  $('version').textContent = options.version ? `BabaClips ${options.version}` : 'Built on this PC';
+  write($('version'), options.version ? `BabaClips ${options.version}` : 'Built on this PC');
   button.hidden = !options.version;
   const ready = update?.state === 'available' || update?.state === 'locked';
   button.disabled = update ? !ready : looking;
@@ -1045,23 +1136,23 @@ function paintVersion() {
     : update.state === 'available' ? `Update to ${update.version}` : update.state === 'downloading' ? `Downloading, ${update.percent}%` : 'Waiting';
   const day = looked && dayOf(new Date(looked));
   const note = !options.version ? 'It has no version number and doesn\'t update itself. Run .\\install to update it.'
-    : update?.state === 'locked' ? `${update.version} is out, but Windows doesn't let this copy update itself in ${update.folder}. Download and install it once by hand, then delete that folder and any shortcuts to it. After that, updates work from here. Your clips and settings stay.`
-    : update?.state === 'available' ? `${update.version} is out. BabaClips closes and opens again. Your clips and settings stay.`
+    : update?.state === 'locked' ? `${now(update.version)} is out, but Windows doesn't let this copy update itself in ${update.folder}. Download and install it once by hand, then delete that folder and any shortcuts to it. After that, updates work from here. Your clips and settings stay.`
+    : update?.state === 'available' ? `${now(update.version)} is out. BabaClips closes and opens again. Your clips and settings stay.`
     : update?.state === 'downloading' ? `Getting ${update.version}. You can keep using BabaClips.`
     : update ? `${update.version} is ready. It waits for your game to close, and for clips that are being trimmed, shared, moved or imported.`
     : lookFailed ? lookFailed
     : looked ? `This is the newest version. Last checked ${day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : `on ${day}`} at ${timeOf({ saved: looked }).replace(/\s/g, '\u00a0')}.`
     : 'It also checks each time you open this window.';
-  if ($('update-note').textContent !== note) $('update-note').textContent = note; // or a screen reader hears it again at every percent
+  write($('update-note'), note);
 }
-const startUpdate = () => call('/update', {}).catch(e => say(e.message));
+const startUpdate = () => call('/update', {}).catch(e => fail(e));
 $('update').onclick = async () => {
   if (updates.update?.state !== 'locked') return startUpdate();
-  if (!inSettings()) await showSettings();
+  await showSettings('look-for-update');
   $('look-for-update').scrollIntoView({ block: 'center' });
 };
 $('look-for-update').onclick = async () => {
-  if (updates.update?.state === 'locked') return call('/update/page', {}).catch(e => say(e.message));
+  if (updates.update?.state === 'locked') return call('/update/page', {}).catch(e => fail(e));
   if (updates.update) return startUpdate();
   looking = true;
   lookFailed = '';
@@ -1079,17 +1170,72 @@ $('look-for-update').onclick = async () => {
 call('/update').then(paintUpdate, () => {});
 
 const inSettings = () => !$('settings').hidden;
+const asking = () => !!document.querySelector('dialog[open]');
 let options = null, listening = null;
 
-async function showSettings() {
-  try { options = await call('/settings'); } catch (e) { say(e.message); return; }
+// The notes in Settings have two quiet colours, for skimming: one for how things are on this PC right now, one for
+// BabaClips' own name. `now` marks the first kind, with two characters that no text has. `write` finds the second itself.
+const now = text => `\uE000${text}\uE001`;
+function write(el, text) {
+  if (el.textContent === text.replace(/[\uE000\uE001]/g, '')) return; // or a screen reader hears it again
+  el.replaceChildren(...text.split(/(\uE000.*?\uE001|BabaClips)/).filter(Boolean).map(part =>
+    part === 'BabaClips' ? make('em', { className: 'app', textContent: part })
+      : part[0] === '\uE000' ? make('em', { className: 'now', textContent: part.slice(1, -1) }) : part));
+}
+
+// How much of the space for shared clips is used. Only AWS knows, so it's asked each time Settings opens.
+let space = '';
+async function loadSharing() {
+  space = 'Looking up how much space your shared clips use.';
+  paintSharing();
+  if (!connected) return;
+  try {
+    const { used, limitGb } = await call('/sharing'), gb = +(used / 1e9).toFixed(1); // counted like the limit
+    space = !limitGb ? `Your shared clips use ${now(`${gb} GB`)}.` : `Your shared clips use ${now(`${gb} of ${limitGb} GB`)}.${gb > limitGb * .75 ? ' Remove links from old clips to make room.' : ''}`;
+  } catch (e) { space = `Couldn't look up how much space your shared clips use. ${e.message}`; }
+  paintSharing();
+}
+function paintSharing() {
+  $('connection').textContent = connected ? 'Connected' : 'Not connected';
+  write($('connection-note'), connected ? space : 'To share clips with a link, choose the key file (.csv) you were sent. Everything else works without one.');
+  $('connect').textContent = connected ? 'Use another key' : 'Choose key file';
+}
+$('connect').onclick = async () => { if (await connect()) loadSharing(); };
+
+// The tabs. The one you were on stays until the window closes.
+const tabs = [...$('tabs').children];
+function showTab(tab) {
+  document.querySelector('.pick-menu:popover-open')?.hidePopover();
+  stopListening();
+  for (const t of tabs) {
+    t.ariaSelected = t === tab;
+    t.tabIndex = t === tab ? 0 : -1; // Tab goes on to the settings, the arrows to the other tabs
+    $(t.getAttribute('aria-controls')).hidden = t !== tab;
+  }
+  $('settings').scrollTop = 0;
+}
+for (const tab of tabs) tab.onclick = () => showTab(tab);
+$('tabs').onkeydown = e => {
+  const at = tabs.indexOf(e.target), next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: -1 }[e.key];
+  if (next === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
+  e.preventDefault();
+  const tab = tabs.at(next % tabs.length);
+  showTab(tab);
+  tab.focus();
+};
+
+/** On the tab you were on, or the one with this setting. */
+async function showSettings(id) {
+  try { options = await call('/settings'); } catch (e) { fail(e); return; }
   video.pause();
   leaveFull();
   $('bench').hidden = $('empty').hidden = $('no-match').hidden = true;
   $('settings').hidden = false;
+  if (id) showTab($($(id).closest('.page').getAttribute('aria-labelledby')));
   $('open-settings').setAttribute('aria-current', true);
   for (const row of document.querySelectorAll('.clip')) row.setAttribute('aria-current', false);
   paintSettings();
+  loadSharing();
   call('/programs').then(paintPrograms, () => {});
 }
 function hideSettings() {
@@ -1105,7 +1251,10 @@ function hideSettings() {
 }
 $('open-settings').onclick = () => inSettings() ? leaveSettings() : showSettings();
 $('close-settings').onclick = leaveSettings;
-function leaveSettings() { open(clip && clips.some(c => c.id === clip.id) ? clip : visible()[0] ?? null); }
+function leaveSettings() {
+  open(clip && clips.some(c => c.id === clip.id) ? clip : visible()[0] ?? null);
+  if (!clips.length) refresh(); // the first screen names your key and games
+}
 
 // A button that opens the same kind of menu as the filters. Each choice is a value, its text and maybe a badge.
 const choices = {};
@@ -1142,8 +1291,9 @@ function paintSettings() {
   const sizes = [720, 1080, 1440, 2160].filter(h => h < s.height).map(h => [h, `${h}p`]);
   choose('resolution', o.maxHeight >= s.height ? 0 : o.maxHeight, [...sizes, [0, `Same as your screen, ${s.height}p`]]);
   choose('fps', o.fps, [30, 60, 120, 144].map(v => [v, `${v} fps`]));
-  choose('quality', o.quality, [['small', 'Small files'], ['standard', 'Standard'], ['high', 'High detail'],
-    ...(o.quality === 'custom' ? [['custom', `Custom, ${o.bitrateMbps} Mbps`]] : [])]);
+  // The bitrates follow the resolution and frame rate above. "custom" can only be set in the file.
+  choose('quality', o.quality, [['small', 'Small files'], ['standard', 'Standard'], ['high', 'High detail'], ['custom', 'Custom']]
+    .filter(([v]) => v !== 'custom' || o.quality === v).map(([v, name]) => [v, `${name} (${o.bitrates[v] / 1000} Mbps)`]));
   $('gpu-option').hidden = o.cards.length < 2 && !o.gpuIndex; // nothing to choose
   choose('gpu', o.gpuIndex, o.cards.map(c => [c.index, c.index ? c.name : `${c.name} (main screen)`]));
   paintStorage();
@@ -1152,23 +1302,24 @@ function paintSettings() {
   choose('keep-days', o.keepSessionsDays, [[0, 'Off'], [3, 'After 3 days'], [7, 'After 7 days'], [14, 'After 14 days'], [30, 'After 30 days']]);
 
   const perSecond = o.output.kbps / 8000; // MB
-  const hour = size(perSecond * 3600), key = showKey(o.clipHotkey), full = o.recordFullSessions;
-  $('estimate').textContent = full ? `At these settings, an hour of recording is about ${hour}.`
-    : `At these settings, a clip is about ${size(perSecond * o.clipSeconds)} and an hour of full recording is about ${hour}.`;
+  const hour = now(size(perSecond * 3600)), key = now(showKey(o.clipHotkey)), full = o.recordFullSessions;
+  write($('estimate'), full ? `At these settings, an hour of recording is about ${hour}.`
+    : `At these settings, a clip is about ${now(size(perSecond * o.clipSeconds))} and an hour of full recording is about ${hour}.`);
   const [clipsMode, fullMode] = $('mode').querySelectorAll('label');
-  clipsMode.lastElementChild.textContent = `${key} saves the last ${lengthName(o.clipSeconds)}. The rest of the game isn't kept.`;
-  fullMode.lastElementChild.textContent = `Every game is recorded from start to finish, about ${hour} an hour. ${key} marks a moment, so you can find it and cut clips afterward.`;
+  write(clipsMode.lastElementChild, `${key} saves the last ${now(lengthName(o.clipSeconds))}. The rest of the game isn't kept.`);
+  write(fullMode.lastElementChild, `Every game is recorded from start to finish, about ${hour} an hour. ${key} marks a moment, so you can find it and cut clips afterward.`);
   for (const input of $('mode').querySelectorAll('input')) input.checked = input.value === `${full}`;
   $('clip-key').labels[0].textContent = full ? 'Add a bookmark' : 'Save a clip';
   $('feedback').textContent = full ? 'When you add a bookmark' : 'When you save a clip';
   $('clip-length').hidden = full;
+  $('picture-title').textContent = full ? 'Picture' : 'Clips and picture';
   $('clip-popup').checked = o.clipPopup;
   const admin = o.administrator;
   $('administrator').checked = admin.on;
-  $('administrator-note').textContent = admin.on === admin.now
+  write($('administrator-note'), admin.on === admin.now
     ? 'Only if your keys do nothing in a game that runs as administrator. BabaClips then has full control of this PC.'
     : admin.on ? 'Starts the next time BabaClips opens. To do that now, choose Quit in the tray menu and open it again.'
-    : 'BabaClips has those rights right now, but won\'t the next time it opens normally. Turn this on to keep them.';
+    : 'BabaClips has those rights right now, but won\'t the next time it opens normally. Turn this on to keep them.');
   $('clip-sound').checked = o.clipSound;
   $('clip-sound-note').textContent = o.desktopSound
     ? 'Silent in games while all sound on this PC is recorded, or it would be in your clips.'
@@ -1178,12 +1329,12 @@ function paintSettings() {
   $('microphone-option').hidden = !o.microphone;
   choose('microphone-device', chosen, [['default', 'Automatic'], ...all.map(m => [m.id, m.name]),
     ...(chosen === 'default' || all.some(m => m.id === chosen) ? [] : [[chosen, 'Not connected']])]);
-  $('microphone-option').querySelector('p').textContent = chosen !== 'default' ? 'If Discord or your game goes quiet while you play, choose Automatic.' : {
-    VoiceChat: `Discord is using ${heard}, so that's the one it records.`,
-    Default: `Now ${heard}, the default in Windows. In a Discord call, it records the one Discord uses.`,
-    Bluetooth: `${heard} is on a Bluetooth headset, so it's only recorded while another program uses it. Opening it could cut off your sound. To always record your voice, choose another microphone.`,
+  write($('microphone-option').querySelector('p'), chosen !== 'default' ? 'If Discord or your game goes quiet while you play, choose Automatic.' : {
+    VoiceChat: `Discord is using ${now(heard)}, so that's the one it records.`,
+    Default: `Now ${now(heard)}, the default in Windows. In a Discord call, it records the one Discord uses.`,
+    Bluetooth: `${now(heard)} is on a Bluetooth headset, so it's only recorded while another program uses it. Opening it could cut off your sound. To always record your voice, choose another microphone.`,
     None: 'Windows doesn\'t see a microphone right now.',
-  }[reason];
+  }[reason]);
   $('desktop-sound').checked = o.desktopSound;
   $('voice').checked = !!o.voiceApp;
   $('voice-note').textContent = !o.desktopSound ? '' : 'Discord is in your clips either way now, as part of all sound. This also keeps it on a track of its own, for video editors.';
@@ -1221,8 +1372,8 @@ function paintMove() {
   $('move-retry').hidden = !stuck;
   $('move-stop').textContent = stuck ? 'Leave them there' : 'Stop';
 }
-$('move-retry').onclick = () => call('/move/retry', {}).catch(e => say(e.message));
-$('move-stop').onclick = () => call('/move/stop', {}).then(() => say('Clips that already moved stay in the new folder. The rest stay in the old one.'), e => say(e.message));
+$('move-retry').onclick = () => call('/move/retry', {}).catch(e => fail(e));
+$('move-stop').onclick = () => call('/move/stop', {}).then(() => say('Clips that already moved stay in the new folder. The rest stay in the old one.'), e => fail(e));
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function paintStorage() {
@@ -1274,16 +1425,16 @@ function paintImport() {
   $('missed').hidden = !options.missed.length;
   $('missed').querySelector('ul').replaceChildren(...options.missed.map(p => {
     const row = make('li', {}), link = make('button', { className: 'plain', textContent: 'Open on Medal', ariaLabel: `Open ${p.title || 'this post'} on Medal` });
-    link.onclick = () => call(`/medal/open/${encodeURIComponent(p.id)}`, {}).catch(e => say(e.message));
+    link.onclick = () => call(`/medal/open/${encodeURIComponent(p.id)}`, {}).catch(e => fail(e));
     row.append(make('span', { textContent: p.title || 'Untitled' }), make('small', { textContent: p.game }), link);
     return row;
   }));
 }
 $('medal').onclick = async () => {
-  if (options.import) { call('/medal/stop', {}).catch(e => say(e.message)); return; }
+  if (options.import) { call('/medal/stop', {}).catch(e => fail(e)); return; }
   $('medal').disabled = true;
   $('medal-note').textContent = 'Looking for your Medal clips.';
-  try { await importMedal(); } catch (e) { say(e.message); }
+  try { await importMedal(); } catch (e) { fail(e); }
   finally { $('medal').disabled = false; paintImport(); }
 };
 async function importMedal() {
@@ -1362,11 +1513,47 @@ function skipped(f) {
   return parts.length ? ` ${parts.join(' and ')} can't be imported.` : '';
 }
 
+// A feature request. What you typed stays until it has been sent, also when you cancel or sending fails.
+const [cancelRequest, sendRequest] = $('request').querySelectorAll('button');
+let sendingRequest = false;
+function paintRequest(problem = '') {
+  sendRequest.disabled = sendingRequest || !$('wish').value.trim();
+  sendRequest.textContent = sendingRequest ? 'Sending...' : 'Send';
+  $('wish').readOnly = $('asker').readOnly = sendingRequest;
+  $('request-problem').textContent = problem;
+  $('request-problem').hidden = !problem;
+}
+$('ask').onclick = () => {
+  $('asker').value ||= localStorage.asker ?? '';
+  if (!sendingRequest) paintRequest();
+  $('request').showModal();
+};
+$('wish').oninput = () => paintRequest();
+cancelRequest.onclick = () => $('request').close();
+$('request').querySelector('form').onsubmit = async e => {
+  e.preventDefault();
+  if (sendRequest.disabled) return;
+  sendingRequest = true;
+  paintRequest();
+  let problem;
+  try {
+    await call('/request', { text: $('wish').value, name: $('asker').value });
+    localStorage.asker = $('asker').value.trim();
+    $('wish').value = '';
+  } catch (error) { problem = error.message; }
+  sendingRequest = false;
+  paintRequest(problem);
+  if (problem && !$('request').open) fail(problem, 'POST request'); // closed while it was sending
+  if (problem) return;
+  $('request').close();
+  say('Sent. Thanks for the idea!');
+};
+
 /** Saves a storage setting, but asks first if that would delete something straight away. */
 async function limitStorage(values, undo = () => {}) {
   let now;
   try { now = await call(`/cleanup?${new URLSearchParams(values)}`); }
-  catch (e) { say(e.message); undo(); return; }
+  catch (e) { fail(e); undo(); return; }
   if (now.bytes) {
     const what = [now.recordings && count(now.recordings, 'full recording'), now.clips && count(now.clips, 'unshared clip')].filter(Boolean).join(' and ');
     if (!await sure(`Delete ${what} now?`, `This ${values.outputFolder ? 'folder would be over your size limit, so this' : 'setting'} deletes your oldest files right away and frees ${size(now.bytes / 1e6)}. They don't go to the Recycle Bin, so you can't get them back. Trims and shared clips stay.`, 'Delete and save')) { undo(); return; }
@@ -1414,7 +1601,7 @@ $('folder').onclick = async () => {
     if (options.folder !== folder) return; // refused, and the reason is showing
     await refresh();
     say(`New clips go to ${folder}`);
-  } catch (e) { say(e.message); }
+  } catch (e) { fail(e); }
   finally { $('folder').disabled = false; }
 };
 picker($('keep-days'), days => limitStorage({ keepSessionsDays: days }));
@@ -1431,14 +1618,14 @@ let saving = Promise.resolve();
 function change(values) {
   return saving = saving.then(async () => { // one at a time, so quick changes can't overwrite each other
     try { options = await call('/settings', values); }
-    catch (e) { say(e.message); }
+    catch (e) { fail(e); }
     if (inSettings()) paintSettings(); // on failure this puts the old value back
   });
 }
 for (const el of document.querySelectorAll('#settings .pick[data-setting]')) picker(el, value => change({ [el.dataset.setting]: value }));
 $('administrator').onchange = async e => {
   e.target.disabled = true; // Windows is asking
-  try { options = await call('/administrator', { on: e.target.checked }); } catch (error) { say(error.message); }
+  try { options = await call('/administrator', { on: e.target.checked }); } catch (error) { fail(error); }
   e.target.disabled = false;
   if (inSettings()) paintSettings();
 };
@@ -1448,7 +1635,7 @@ for (const el of $('mode').querySelectorAll('input')) el.onchange = async () => 
   if (['recording', 'finishing'].includes(status?.state)) say('This applies after the recording ends, so it isn\'t cut in two.');
 };
 $('voice').onchange = () => change({ voiceApp: $('voice').checked ? 'Discord.exe' : '' });
-$('settings-file').onclick = () => call('/settings-file', {}).catch(e => say(e.message));
+$('settings-file').onclick = () => call('/settings-file', {}).catch(e => fail(e));
 
 // ---- choosing a key
 
@@ -1495,7 +1682,7 @@ async function onKeyChoice(e) {
   const el = listening;
   const off = e.code === 'Backspace' && el.id === 'record-key';
   const name = keyName(e.code);
-  if (!name && !off) return say("That key can't be used. Try another one.");
+  if (!name && !off) return fail("That key can't be used. Try another one.", 'POST settings');
   const text = off ? '' : [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', name].filter(Boolean).join('+');
   listening = null; // before saving, so holding the key down doesn't choose it twice
   await change({ [el.dataset.setting]: text });
@@ -1504,7 +1691,8 @@ async function onKeyChoice(e) {
 addEventListener('keydown', onKeyChoice, true);
 addEventListener('keyup', onKeyChoice, true);
 addEventListener('blur', stopListening);
-addEventListener('keydown', e => { if (e.key === 'Escape' && inSettings() && !listening && !$('confirm').open) leaveSettings(); });
+showTab(tabs[0]);
+addEventListener('keydown', e => { if (e.key === 'Escape' && inSettings() && !listening && !asking()) leaveSettings(); });
 
 call('/status').then(s => paintStatus(s.status), () => {});
 await refresh();
