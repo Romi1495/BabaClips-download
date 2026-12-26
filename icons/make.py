@@ -76,3 +76,6 @@ def save(name, images):
 save("app.ico", [app(s) for s in APP_SIZES])
 for state in STATES:
     save(f"tray-{state}.ico", [tray(s, state) for s in TRAY_SIZES])
+# The installer: in the corner, and beside the text on its last page.
+app(256).save(HERE / "setup.png")
+PHOTO.resize((772, 772), Image.LANCZOS).crop((190, 0, 593, 772)).save(HERE / "setup-side.png")

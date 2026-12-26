@@ -36,6 +36,7 @@ public sealed record AwsAccount(string AccessKeyId, string SecretAccessKey, stri
     /// <summary>Reads the file IAM offers under "Download .csv file", then checks that the key works.</summary>
     public static async Task<AwsAccount> FromCsvAsync(string path, CancellationToken cancel)
     {
+        if (new FileInfo(path).Length > 1 << 20) throw new InvalidDataException(NoKey); // a video, for example
         var (id, secret) = ParseCsv(File.ReadAllText(path));
         var (accountId, user) = await new Aws(id, secret, "").WhoAmIAsync(cancel);
         var account = new AwsAccount(id, secret, $"babaclips-{accountId}", IsFriendCode(user) ? user : "");
@@ -55,7 +56,25 @@ public sealed record AwsAccount(string AccessKeyId, string SecretAccessKey, stri
             if (i >= 0 && i + 1 < cells.Length && cells[i + 1].Length >= 40)
                 return (cells[i], cells[i + 1]);
         }
-        throw new InvalidDataException("That file has no AWS access key in it. Use the .csv file from IAM's \"Create access key\" page.");
+        throw new InvalidDataException(NoKey);
+    }
+
+    private const string NoKey = "That file has no access key in it. Choose the .csv file you were sent, or downloaded from AWS.";
+
+    /// <summary>For the installer's key page. Checks and saves the key as this Windows user, and says what's wrong if it can't.</summary>
+    public static async Task<int> ConnectAsync(string path)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            (await FromCsvAsync(path, timeout.Token)).Save();
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(Uploader.Explain(ex).ReplaceLineEndings(" "));
+            return 1;
+        }
     }
 
     // ---- DPAPI -----------------------------------------------------------

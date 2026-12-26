@@ -52,7 +52,10 @@ internal sealed class Library
     private int _lookingUp; // 1 while characters are being looked up
     private string? _showing; // the clip in the player
     private NewVersion? _newVersion;
+    private string? _lockedFolder; // the program's folder, if an update can't replace it
     private object? _update; // what the page shows about it, or null
+    private DateTime? _lookedForUpdate; // the last time GitHub answered
+    private readonly Lock _updateLock = new(); // so a check that comes back late can't hide a download that has started
     private int _updating;   // 1 from when you press Update
     private string? _updateFailed;
     private CancellationTokenSource _stopPreparing = new(); // for the clip in the player
@@ -349,31 +352,53 @@ internal sealed class Library
 
     // ---- updates ---------------------------------------------------------
 
-    /// <summary>Once each time the window opens, so nothing goes online while you play or do something else.</summary>
-    private async Task LookForUpdateAsync()
+    private object UpdateView(string? problem = null) => new { type = "update", update = _update, looked = _lookedForUpdate, problem };
+
+    /// <summary>Once each time the window opens and when you ask in Settings, so nothing goes online by itself while you play.</summary>
+    /// <returns>What went wrong, or null. When the window opens, nobody hears about it: the next one tries again.</returns>
+    private async Task<string?> LookForUpdateAsync()
     {
-        if (!Updates.IsRelease) return;
+        if (!Updates.IsRelease) return null;
         try
         {
-            _newVersion = await Updates.FindAsync(_quit.Token);
-            if (_newVersion is not null) ShowUpdate("available");
+            var found = await Updates.FindAsync(_quit.Token);
+            lock (_updateLock)
+            {
+                _lookedForUpdate = DateTime.Now;
+                if (Volatile.Read(ref _updating) == 1) return null;
+                if (found is not null)
+                {
+                    _newVersion = found;
+                    _lockedFolder = Updates.LockedFolder();
+                    ShowUpdate(_lockedFolder is null ? "available" : "locked");
+                }
+                else Broadcast(UpdateView());
+            }
+            return null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or FormatException or InvalidOperationException) { } // the next window tries again
+        catch (HttpRequestException ex) when (ex.StatusCode is not null) { return "GitHub has the updates, but it can't answer right now. Try again later."; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { return "Couldn't look for updates. Check your connection and try again."; }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException) { return "GitHub's answer about updates made no sense. Try again later."; }
     }
 
     private void ShowUpdate(string state, int percent = 0, string? problem = null)
     {
-        _update = new { version = Updates.Text(_newVersion!.Version), state, percent };
-        Broadcast(new { type = "update", update = _update, problem });
+        _update = new { version = Updates.Text(_newVersion!.Version), state, percent, folder = _lockedFolder };
+        Broadcast(UpdateView(problem));
     }
 
     /// <summary>Carries on after the window closes. Nothing you have running is touched until the tray quits.</summary>
     private void StartUpdate()
     {
-        if (_newVersion is not { } update || Interlocked.Exchange(ref _updating, 1) == 1) return;
-        Interlocked.Increment(ref _unfinished);
-        _updateFailed = null;
-        ShowUpdate("downloading");
+        NewVersion update;
+        lock (_updateLock)
+        {
+            if (_newVersion is null || _lockedFolder is not null || Interlocked.Exchange(ref _updating, 1) == 1) return;
+            update = _newVersion;
+            Interlocked.Increment(ref _unfinished);
+            _updateFailed = null;
+            ShowUpdate("downloading");
+        }
         _ = Task.Run(async () =>
         {
             string? problem = null;
@@ -440,7 +465,12 @@ internal sealed class Library
             switch ((c.Request.HttpMethod, parts))
             {
                 case ("GET", ["clips"]): await ReplyJson(c, new { clips = Clips(), connected = AwsAccount.Exists, Load().ClipSeconds, bookmarking = Load().RecordFullSessions }); break;
-                case ("GET", ["update"]): await ReplyJson(c, new { update = _update }); break;
+                case ("GET", ["update"]): await ReplyJson(c, UpdateView()); break;
+                case ("POST", ["update", "page"]):
+                    Process.Start(new ProcessStartInfo(Updates.DownloadPage) { UseShellExecute = true })?.Dispose();
+                    await ReplyJson(c, new { });
+                    break;
+                case ("POST", ["update", "look"]): await ReplyJson(c, UpdateView(await LookForUpdateAsync())); break;
                 case ("POST", ["update"]): StartUpdate(); await ReplyJson(c, new { }); break;
                 case ("GET", ["status"]): await ReplyJson(c, new { status = _status }); break;
                 case ("POST", ["record"]): TellTray("record"); await ReplyJson(c, new { }); break;

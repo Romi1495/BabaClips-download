@@ -42,6 +42,25 @@ internal static class Updates
 
     // ---- in the clip window ------------------------------------------------
 
+    /// <summary>Where a person can download the newest version, for a copy that can't update itself.</summary>
+    public const string DownloadPage = $"https://github.com/{Repository}/releases/latest";
+
+    /// <summary>
+    /// The program's folder if Windows doesn't let us swap it, or null. The new version goes beside it, so it's the folder
+    /// around it that counts. An installed copy is fine. One that somebody extracted into Program Files isn't.
+    /// </summary>
+    public static string? LockedFolder()
+    {
+        var test = Installed + ".test";
+        try
+        {
+            Directory.CreateDirectory(test);
+            Directory.Delete(test);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Installed; }
+    }
+
     /// <summary>The newest release, if it's newer than this. Null too if there is no release yet, or no zip in it.</summary>
     public static async Task<NewVersion?> FindAsync(CancellationToken cancel)
     {
@@ -218,6 +237,7 @@ internal static class Updates
                 throw new InvalidOperationException("The new version didn't start.");
             }
             RunAtSignIn(null);
+            TellWindows(target);
             return 0;
         }
         catch (Exception ex)
@@ -256,6 +276,19 @@ internal static class Updates
         using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce");
         if (command is null) key.DeleteValue("BabaClipsUpdate", throwOnMissingValue: false);
         else { key.SetValue("BabaClipsUpdate", command); key.Flush(); } // on the drive before anything is renamed
+    }
+
+    /// <summary>Windows' list of installed apps shows the version the installer wrote there. There's no entry if BabaClips came from a zip.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void TellWindows(string target)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\BabaClips_is1", writable: true);
+            if (key?.GetValue("InstallLocation") is string folder && Path.TrimEndingDirectorySeparator(folder).Equals(target, StringComparison.OrdinalIgnoreCase))
+                key.SetValue("DisplayVersion", Text(Current));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { } // only a number in a list
     }
 
     private static void Log(Exception ex)

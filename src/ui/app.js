@@ -61,7 +61,7 @@ events.onmessage = e => {
       : m.problem ? `${took}Imported ${count(m.count, 'clip')} from Medal, but not all of them. ${m.problem} Import again to get the rest.`
       : m.takenOut && !m.count ? `Took out ${count(m.takenOut, 'clip')}. Medal still has ${m.takenOut === 1 ? 'it' : 'them'}.` : `${took}Imported ${count(m.count, 'clip')} from Medal`);
   }
-  if (m.type === 'update') { paintUpdate(m.update); if (m.problem) say(m.problem); }
+  if (m.type === 'update') { paintUpdate(m); if (m.problem) say(m.problem); }
   if (m.type === 'notice') say(m.message);
   if (m.type === 'progress') { uploading.set(m.id, m.percent); preparing = m.preparing ? m.id : ''; paintActions(); }
   if (m.type === 'preparing' && m.id === clip?.id && !playsAsIs(clip)) {
@@ -1015,18 +1015,68 @@ function dayOf(d) {
 
 // ---- settings --------------------------------------------------------------
 
-function paintUpdate(update) {
-  const button = $('update');
+// The green button above Settings, and the same thing on the Settings page, where you can also look for one yourself.
+let updates = { update: null, looked: null }, looking = false, lookFailed = '';
+function paintUpdate(now) {
+  if (now.looked !== updates.looked || now.update) lookFailed = ''; // it has worked since
+  updates = now;
+  paintVersion();
+  const button = $('update'), { update } = now;
   button.hidden = !update;
   if (!update) return;
-  button.disabled = update.state !== 'available';
-  button.textContent = update.state === 'available' ? `Update to ${update.version}`
-    : update.state === 'downloading' ? `Downloading ${update.version}, ${update.percent}%` : `Updates when BabaClips isn't busy`;
-  button.title = update.state === 'available' ? 'BabaClips closes and opens again. Your clips and settings stay.'
+  const ready = update.state === 'available' || update.state === 'locked';
+  button.disabled = !ready;
+  button.textContent = ready ? `Update to ${update.version}`
+    : update.state === 'downloading' ? `Downloading ${update.version}, ${update.percent}%` : 'Waiting to update';
+  button.title = update.state === 'locked' ? 'This copy can\'t update itself. Settings says what to do.'
+    : update.state === 'available' ? 'BabaClips closes and opens again. Your clips and settings stay.'
     : update.state === 'waiting' ? 'It waits for your game to close, and for clips that are being trimmed, shared, moved or imported.' : '';
 }
-$('update').onclick = () => call('/update', {}).catch(e => say(e.message));
-call('/update').then(u => paintUpdate(u.update), () => {});
+function paintVersion() {
+  if (!options) return;
+  const { update, looked } = updates, button = $('look-for-update');
+  $('version').textContent = options.version ? `BabaClips ${options.version}` : 'Built on this PC';
+  button.hidden = !options.version;
+  const ready = update?.state === 'available' || update?.state === 'locked';
+  button.disabled = update ? !ready : looking;
+  button.classList.toggle('ready', ready);
+  button.textContent = !update ? looking ? 'Checking...' : 'Check for updates'
+    : update.state === 'locked' ? `Download ${update.version}`
+    : update.state === 'available' ? `Update to ${update.version}` : update.state === 'downloading' ? `Downloading, ${update.percent}%` : 'Waiting';
+  const day = looked && dayOf(new Date(looked));
+  const note = !options.version ? 'It has no version number and doesn\'t update itself. Run .\\install to update it.'
+    : update?.state === 'locked' ? `${update.version} is out, but Windows doesn't let this copy update itself in ${update.folder}. Download and install it once by hand, then delete that folder and any shortcuts to it. After that, updates work from here. Your clips and settings stay.`
+    : update?.state === 'available' ? `${update.version} is out. BabaClips closes and opens again. Your clips and settings stay.`
+    : update?.state === 'downloading' ? `Getting ${update.version}. You can keep using BabaClips.`
+    : update ? `${update.version} is ready. It waits for your game to close, and for clips that are being trimmed, shared, moved or imported.`
+    : lookFailed ? lookFailed
+    : looked ? `This is the newest version. Last checked ${day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : `on ${day}`} at ${timeOf({ saved: looked }).replace(/\s/g, '\u00a0')}.`
+    : 'It also checks each time you open this window.';
+  if ($('update-note').textContent !== note) $('update-note').textContent = note; // or a screen reader hears it again at every percent
+}
+const startUpdate = () => call('/update', {}).catch(e => say(e.message));
+$('update').onclick = async () => {
+  if (updates.update?.state !== 'locked') return startUpdate();
+  if (!inSettings()) await showSettings();
+  $('look-for-update').scrollIntoView({ block: 'center' });
+};
+$('look-for-update').onclick = async () => {
+  if (updates.update?.state === 'locked') return call('/update/page', {}).catch(e => say(e.message));
+  if (updates.update) return startUpdate();
+  looking = true;
+  lookFailed = '';
+  paintVersion();
+  let problem;
+  try {
+    const now = await call('/update/look', {});
+    paintUpdate(now);
+    problem = now.problem;
+  } catch (e) { problem = e.message; }
+  looking = false;
+  lookFailed = problem ?? '';
+  paintVersion();
+};
+call('/update').then(paintUpdate, () => {});
 
 const inSettings = () => !$('settings').hidden;
 let options = null, listening = null;
@@ -1084,7 +1134,7 @@ const lengthName = s => s < 60 ? `${s} seconds` : s % 60 ? `${Math.floor(s / 60)
 
 function paintSettings() {
   const o = options, s = o.screen;
-  $('version').textContent = o.version ? `BabaClips ${o.version}` : 'Built on this PC, so it has no version and doesn\'t update itself.';
+  paintVersion();
   paintKeys();
   choose('clip-seconds', o.clipSeconds, [...new Set([15, 30, 45, 60, 90, 120, 180, 300, o.clipSeconds])].sort((a, b) => a - b).map(v => [v, lengthName(v)]));
 

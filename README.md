@@ -4,7 +4,9 @@ A small Windows game recorder. It sits in the tray, keeps the last 30 seconds of
 
 ## Download
 
-Get the newest zip from the [releases](https://github.com/Romi1495/BabaClips-download/releases/latest), for Windows 11 or Windows 10 version 2004 and later. Right-click it, choose **Properties**, tick **Unblock**, extract it and open **Install**. `READ ME FIRST.txt` in the zip has the rest. After that, it tells you about new versions itself.
+Get [`BabaClips-Setup.exe`](https://github.com/Romi1495/BabaClips-download/releases/latest/download/BabaClips-Setup.exe), open it and press **Install**. It's for Windows 11 or Windows 10 version 2004 and later, installs for your Windows account only, and needs no administrator rights. Opening a newer one updates BabaClips, but usually you don't need to: it tells you about new versions itself. To remove it, use **Installed apps** in Windows' Settings. Clips and settings stay.
+
+The app isn't signed, so the first time Windows says it protected your PC. If you trust it, choose **More info** and then **Run anyway**. Where Windows 11's Smart App Control is on, it's blocked, and Windows has no way to allow just one program.
 
 ## Setup
 
@@ -24,11 +26,11 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 | | |
 |---|---|
 | `.\install` | Install, or update after a change. It closes a running BabaClips first, which also stops uploads, and refuses while a game is being captured |
-| `.\install -Startup` | The same, and BabaClips starts with Windows from now on |
+| `.\install -Startup` | The same, and BabaClips starts with Windows from now on, with only its tray icon |
 | `.\install -NoStartup` | The same, and it no longer starts with Windows |
 | `.\install -Administrator` | The same, and BabaClips runs as administrator from now on. Windows asks once. `-NoAdministrator` undoes it |
 
-If the build fails, the installed copy stays as it was. Opening BabaClips from the Start menu while it's already running shows the clip window. To remove it, first turn off **Run as administrator** in Settings if you use it, quit BabaClips from the tray, then delete that folder and the BabaClips shortcut in the Start menu, plus the one in `shell:startup` if you used `-Startup`. Your clips and settings are elsewhere and stay.
+If the build fails, the installed copy stays as it was. Opening BabaClips from the Start menu shows the clip window, whether or not it's already running. To remove it, first turn off **Run as administrator** in Settings if you use it, quit BabaClips from the tray, then delete that folder and the BabaClips shortcut in the Start menu, plus the one in `shell:startup` if you used `-Startup`. Your clips and settings are elsewhere and stay.
 
 While working on the code, `dotnet run -c Release` still runs it straight from this folder. Quit the installed one first, because only one can run at a time.
 
@@ -137,23 +139,23 @@ Each clip becomes `v/ID.mp4`, `t/ID.jpg`, `d/ID.json` (title and date) and a pag
 
 ## Giving BabaClips to friends
 
-Each friend gets the ready-made zip and a key of their own. Never give anyone your own key: it can delete every clip and change the website.
+Each friend gets the installer and a key of their own. Never give anyone your own key: it can delete every clip and change the website.
 
-**A key for a friend.** `cloud/babaclips.yaml` makes ten users for this, `0a` to `0h`, `0j` and `0k`, all without a key. In the AWS console, open **IAM > Users**, choose one that nobody has yet, then **Security credentials > Create access key**, and send the .csv file privately. Add a tag with the friend's name, so you know who has which. All their links start with that code, like `babaclips.com/0a…`. AWS lets their key add, replace and remove only those, and list only those videos.
+**A key for a friend.** `cloud/babaclips.yaml` makes ten users for this, `0a` to `0h`, `0j` and `0k`, all without a key. In the AWS console, open **IAM > Users**, choose one that nobody has yet, then **Security credentials > Create access key**, and send the .csv file privately. The installer asks for it, and it can be added later from the tray menu. Add a tag with the friend's name, so you know who has which. All their links start with that code, like `babaclips.com/0a…`. AWS lets their key add, replace and remove only those, and list only those videos.
 
 **Cutting one off.** Delete that access key. Their clips stay online and everyone else's key keeps working.
 
 **Costs.** The app stops a friend at 10 GB (`FriendLimitGb`), but AWS doesn't check that. Once the month's bill passes $5, a budget rule blocks uploads with friends' keys. That can come hours late, because AWS works the bill out only a few times a day. Your own key keeps working.
 
-**Publishing a version.** On GitHub, in the private repository, open **Actions > Publish a version > Run workflow**, and give it a higher number than the last one. It builds the download on a Windows machine, tries the installer there, copies this version's source to the public repository [BabaClips-download](https://github.com/Romi1495/BabaClips-download) without `CLAUDE.md` or the history, and makes a release with the zip. Never change the public repository by hand, because the next version replaces everything in it. The source has to be there because OBS's licence asks for it.
+**Publishing a version.** On GitHub, in the private repository, open **Actions > Publish a version > Run workflow**, and give it a higher number than the last one. It builds the download on a Windows machine, tries the installer there, removing BabaClips again included, copies this version's source to the public repository [BabaClips-download](https://github.com/Romi1495/BabaClips-download) without `CLAUDE.md` or the history, and makes a release with `BabaClips-Setup.exe` and a zip. The zip is what the Update button downloads, so both have to be there. Never change the public repository by hand, because the next version replaces everything in it. The source has to be there because OBS's licence asks for it.
 
 It needs a token that may only write to the public repository. On GitHub, open **Settings > Developer settings > Personal access tokens > Fine-grained tokens** and make one with **Only select repositories** set to BabaClips-download and one permission, **Contents: Read and write**. Save it in the private repository under **Settings > Secrets and variables > Actions** as `PUBLIC_REPO_TOKEN`. When it expires, publishing stops with a message, and nothing else breaks.
 
-`.\release 1.0` makes the same zips in the `release` folder on your own PC, without putting anything online.
+`.\release 1.0` makes the same files in the `release` folder on your own PC, without putting anything online.
 
-**Running as administrator.** It's off by default. The switch is in Settings under **Keys**, and the friends' installer asks. It makes a task in Windows' Task Scheduler that may start BabaClips with those rights, so Windows asks once and not at each start. Every normal start, also with Windows, goes through that task. The price: BabaClips and what it opens have full control of the PC, and because its folder is yours, any other program running under your account could change `BabaClips.exe` and get those rights too. Drives you connected from another PC with a letter may not be visible to it either. So only turn it on if a game needs it.
+**Running as administrator.** It's off by default. The switch is in Settings under **Keys**, and the installer has a box for it. It makes a task in Windows' Task Scheduler that may start BabaClips with those rights, so Windows asks once and not at each start. Every normal start, also with Windows, goes through that task. The price: BabaClips and what it opens have full control of the PC, and because its folder is yours, any other program running under your account could change `BabaClips.exe` and get those rights too. Drives you connected from another PC with a letter may not be visible to it either. So only turn it on if a game needs it.
 
-**Updates.** Each time the clip window opens, a published copy asks GitHub for the newest version. If there is one, a green button shows above **Settings**. It downloads the new version, compares it with the SHA-256 that GitHub has for it, and puts it beside the installed one. Once no game is being captured and nothing is being trimmed, shared, moved or imported, BabaClips closes, the two folders swap names, and it opens again. If the new version doesn't start, the old one comes back. `%LOCALAPPDATA%\BabaClips\update-error.log` says why. A copy you built yourself with `.\install` has no version number and never updates itself, so use `git pull` and `.\install` there.
+**Updates.** Each time the clip window opens, a published copy asks GitHub for the newest version. If there is one, a green button shows above **Settings**, and on the Settings page under **Updates**, where you can also press **Check for updates** yourself. It downloads the new version, compares it with the SHA-256 that GitHub has for it, and puts it beside the installed one. Once no game is being captured and nothing is being trimmed, shared, moved or imported, BabaClips closes, the two folders swap names, and it opens again. If the new version doesn't start, the old one comes back. `%LOCALAPPDATA%\BabaClips\update-error.log` says why. A copy you built yourself with `.\install` has no version number and never updates itself, so use `git pull` and `.\install` there. Nor can a copy in a folder that needs administrator rights, such as Program Files. It says so and links to the download.
 
 ## Changing the website
 
@@ -252,7 +254,7 @@ Clips and full recordings share one video encoder: NVENC on NVIDIA cards, AMF on
 - **Exclusive fullscreen games:** use borderless if the capture is black or frozen.
 - **The clip key does nothing:** look for `Listening for` and `key pressed` lines in **Open log**. Some games, such as League of Legends, switch off Windows hotkeys, so BabaClips also listens through raw keyboard input. That in turn doesn't reach it from games running as administrator, which BabaClips warns about. League of Legends as administrator blocks both. Either stop the game from running as administrator, under Properties > Compatibility of its program, or turn on **Run as administrator** in BabaClips' Settings. Use that switch and not the Compatibility box on `BabaClips.exe`: with the box, Windows asks for permission at every start, and doesn't start BabaClips when you sign in. `Not listening` lines say which program was in front instead of the game.
 - **No voice chat track audio:** per-app audio looks for one of the app's windows, so Discord may not be picked up while it's closed to the tray. Not verified; open its window once if this happens.
-- **"Some of BabaClips' own files are missing":** install it again from a freshly extracted zip. Clips and settings stay. **Open log** lists the files. If they go missing again, look at what the virus scanner removed.
+- **"Some of BabaClips' own files are missing":** install it again with `BabaClips-Setup.exe`. Clips and settings stay. **Open log** lists the files. If they go missing again, look at what the virus scanner removed.
 - **Capture stopped with an error:** the clip window shows the reason at the top left. That game is skipped until you restart it. **Open log** shows why.
 - **Windowed games** are recorded on a canvas the size of the monitor, scaled to fit.
 
@@ -274,4 +276,4 @@ Sharing to real AWS works from that PC too. Trims were compared frame by frame w
 
 ## Licence
 
-GPL-2.0, see `LICENSE`, because OBS Studio and ObsKit.NET are. Whoever gets a build of BabaClips must be able to get its source too, so publishing a version puts its source beside it.
+GPL-2.0, see `LICENSE`, because OBS Studio and ObsKit.NET are. Whoever gets a build of BabaClips must be able to get its source too, so publishing a version puts its source beside it. The installer is made with [Inno Setup](https://jrsoftware.org/).

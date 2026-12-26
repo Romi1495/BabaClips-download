@@ -51,7 +51,15 @@ internal static class Administrator
         catch (Win32Exception ex) when (ex.NativeErrorCode == Declined) { throw new InvalidDataException("You didn't allow it, so nothing changed."); }
     }
 
-    /// <summary>The part that needs the permission. The installer starts it too.</summary>
+    /// <summary>The same for the friends' installer, which only needs to know whether it worked.</summary>
+    [SupportedOSPlatform("windows")]
+    public static async Task<int> AskAsync(bool on)
+    {
+        try { await ChangeAsync(on); return 0; }
+        catch (Exception ex) when (ex is InvalidDataException or Win32Exception) { return 1; }
+    }
+
+    /// <summary>The part that needs the permission. install.ps1 starts it too.</summary>
     /// <param name="user">Who asked. Windows may have been given another account's password.</param>
     [SupportedOSPlatform("windows")]
     public static int Set(bool on, string user)

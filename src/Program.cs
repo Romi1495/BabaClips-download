@@ -4,6 +4,7 @@ internal static class Program
 {
     // Three processes share this exe:
     //   BabaClips.exe          tray icon, hotkeys, game detection. Tiny, always running.
+    //   BabaClips.exe tray     the same, without the clip window that a start by hand opens. For starting with Windows.
     //   BabaClips.exe engine   libobs. Exists only while something is being captured.
     //   BabaClips.exe library  the clip window. Exists only while it is open.
     //   BabaClips.exe update   the new version, putting itself in the old one's place. See Updates.
@@ -41,20 +42,46 @@ internal static class Program
         if (args is ["administrator", "on" or "off", var user])
             return Administrator.Set(args[1] == "on", user);
 
+        if (args is ["administrator", "on" or "off"])
+            return Administrator.AskAsync(args[1] == "on").GetAwaiter().GetResult();
+
+        if (args is ["key", var file])
+            return AwsAccount.ConnectAsync(file).GetAwaiter().GetResult();
+
+        // You opened it yourself, so you want to see something. Windows only wants it running.
+        var quiet = args is ["tray" or Administrator.FromTask] || (args is [] && StartedWithWindows());
+
         // Asked before the mutex, which may belong to a tray with more rights and then can't be opened.
-        if (Tray.OpenRunning()) return 0;
-        if (args is [] && Administrator.HandOver()) return 0;
+        if (!quiet && Tray.OpenRunning()) return 0;
+        if (args is [] or ["tray"] && Administrator.HandOver())
+        {
+            // The task can't be told whether to open the window, so ask the tray it starts.
+            if (!quiet) Tray.OpenWhenReady();
+            return 0;
+        }
 
         Mutex mutex;
         bool first;
         try { mutex = new Mutex(initiallyOwned: true, "BabaClips.Tray", out first); }
         catch (UnauthorizedAccessException) { return 0; } // it's just starting or quitting
         using var _ = mutex;
-        if (first) return new Tray().Run(updated: args is ["updated"] ? true : args is ["not-updated"] ? false : null);
+        if (first) return new Tray().Run(updated: args is ["updated"] ? true : args is ["not-updated"] ? false : null, open: args is [] && !quiet);
 
-        // Opened again from the Start menu or a shortcut, so show the clip window.
-        Tray.OpenRunning();
+        // Opened twice in a row, and the first one was still starting.
+        if (!quiet) Tray.OpenWhenReady();
         return 0;
+    }
+
+    /// <summary>
+    /// Whether a shortcut in the Startup folder started us. Ours pass "tray" now, but the ones made before that don't,
+    /// and an update doesn't touch them. Windows says which shortcut it was.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static bool StartedWithWindows()
+    {
+        var folder = Path.GetDirectoryName(Native.StartedByShortcut());
+        return !string.IsNullOrEmpty(folder) && new[] { Environment.SpecialFolder.Startup, Environment.SpecialFolder.CommonStartup }
+            .Any(startup => folder.Equals(Environment.GetFolderPath(startup), StringComparison.OrdinalIgnoreCase));
     }
 }
 

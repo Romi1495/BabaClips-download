@@ -1,18 +1,7 @@
 BabaClips saves the last 30 seconds of your game when you press the key left of 1.
 
 
-INSTALL OR UPDATE
-
-1. Before you extract the zip: right-click it, choose Properties, tick Unblock at the bottom, press OK.
-   If you skipped this, delete the extracted folder and start again. It avoids most Windows warnings.
-2. Right-click the zip and choose Extract All.
-3. Open the new folder and double-click Install.
-
-If Windows says it protected your PC, choose "More info" and then "Run anyway". Windows says this about
-small programs that nobody paid to have signed.
-
-If Windows says Smart App Control blocked it, there's no way to allow just this program. You can only turn
-Smart App Control off for the whole PC, and that's your call to make.
+UPDATES
 
 When there's a new version, a green Update button shows in the BabaClips window, above Settings. It downloads
 the new version, checks it, and opens BabaClips again. It waits while you're in a game. Your clips, settings
@@ -21,7 +10,8 @@ and key stay.
 
 SHARE CLIPS
 
-You need the key file (.csv) you were sent. It's personal, so don't pass it on.
+You need the key file (.csv) you were sent. It's personal, so don't pass it on. The installer asks for it. If you
+skipped that:
 
 1. Right-click the BabaClips icon next to the clock. It may be behind the little arrow.
 2. Choose "Connect to share clips..." and pick the file.
@@ -40,8 +30,9 @@ GOOD TO KNOW
   Settings, under Keys, then quit BabaClips from its icon and open it again.
 - Clips are in Videos\BabaClips. When the folder is full, the oldest full recordings are deleted first, then
   the oldest clips you never shared. The limit is in Settings, under Storage.
-- To remove BabaClips: turn off "Run as administrator" in Settings if you use it, quit BabaClips from its
-  icon, then delete %LOCALAPPDATA%\Programs\BabaClips and the BabaClips shortcut in the Start menu.
+- To start BabaClips with Windows, or to stop that, open BabaClips-Setup.exe again and tick or untick it.
+- To remove BabaClips: in Windows' Settings, under Apps > Installed apps. Your clips and settings stay. If it
+  isn't in that list, install it once more with BabaClips-Setup.exe.
 
 
 LICENCE

@@ -94,6 +94,24 @@ internal static class Native
     [DllImport("user32")] public static extern bool SetMenuDefaultItem(nint menu, uint item, uint byPosition);
     [DllImport("user32")] public static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32")] public static extern bool AllowSetForegroundWindow(int pid);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct STARTUPINFO
+    {
+        public uint Size; public nint Reserved, Desktop, Title;
+        public uint X, Y, Width, Height, Columns, Rows, Fill, Flags;
+        public ushort Show, MoreSize; public nint More, Input, Output, Error;
+    }
+
+    [DllImport("kernel32")] private static extern void GetStartupInfoW(out STARTUPINFO info);
+
+    /// <summary>The .lnk file that started this program, or null if it wasn't started by one.</summary>
+    public static string? StartedByShortcut()
+    {
+        GetStartupInfoW(out var info);
+        return (info.Flags & 0x800 /* the title is a shortcut's path */) != 0 ? Marshal.PtrToStringUni(info.Title) : null;
+    }
+
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern nint FindWindowW(string cls, string? title);
     [DllImport("user32")] public static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(nint hwnd, StringBuilder s, int max);

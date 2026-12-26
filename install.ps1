@@ -1,15 +1,13 @@
 # Builds BabaClips and installs it for this Windows account, outside the build folder. Run it through
 # install.cmd. Running it again updates the installed copy. Nothing here needs administrator rights,
 # except -Administrator and -NoAdministrator, for which Windows asks.
-# In the zip that release.ps1 makes for friends, the built program sits beside this file in app, and is used as it is.
+# Friends don't get this one. They get the installer in friends\Setup.iss.
 param([switch]$Startup, [switch]$NoStartup, [switch]$Administrator, [switch]$NoAdministrator)
 $ErrorActionPreference = 'Stop'
 
 $root   = $PSScriptRoot
 $build  = Join-Path $root 'obj\install'
 $target = Join-Path $env:LOCALAPPDATA 'Programs\BabaClips'   # not %LOCALAPPDATA%\BabaClips, which holds the settings
-$ready  = Join-Path $root 'app'
-$isReady = Test-Path (Join-Path $ready 'BabaClips.exe')
 $exe    = Join-Path $target 'BabaClips.exe'
 $needed = 'BabaClips.exe', 'obs.dll', 'core\win-capture\win-capture.dll', 'data\libobs\default.effect'
 $startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'BabaClips.lnk'
@@ -54,9 +52,10 @@ function Stop-BabaClips {
     }
 }
 
-function New-Link([string]$path) {
+function New-Link([string]$path, [string]$arguments = '') {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
     $link.TargetPath = $exe
+    $link.Arguments = $arguments
     $link.WorkingDirectory = $target
     $link.Description = 'Game recorder and clip sharer'
     $link.Save()
@@ -65,43 +64,20 @@ function New-Link([string]$path) {
 try {
     if ($Startup -and $NoStartup) { throw 'Choose either -Startup or -NoStartup.' }
     if ($Administrator -and $NoAdministrator) { throw 'Choose either -Administrator or -NoAdministrator.' }
-    if ($isReady) {
-        # OBS needs these and doesn't bring them. Most gaming PCs have them.
-        $missing = 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll' |
-            Where-Object { -not (Test-Path (Join-Path $env:SystemRoot "System32\$_")) }
-        if ($missing) {
-            throw 'BabaClips needs the Visual C++ runtime from Microsoft. Install https://aka.ms/vs/17/release/vc_redist.x64.exe and open Install again.'
-        }
-    }
-    elseif (-not (Test-Path (Join-Path $root 'runtime\obs.dll'))) {
+    if (-not (Test-Path (Join-Path $root 'runtime\obs.dll'))) {
         throw 'The OBS files are missing. Run this first: powershell -ExecutionPolicy Bypass -File setup.ps1'
     }
     Assert-NotCapturing
 
-    if ($isReady) { $published = $ready }
-    else {
-        # A separate output folder, so a copy running from bin doesn't block the build, and a build that
-        # fails leaves the installed copy alone.
-        Write-Host 'Building...'
-        if (Test-Path $build) { Remove-Item $build -Recurse -Force }
-        dotnet publish (Join-Path $root 'BabaClips.csproj') -c Release --artifacts-path $build --nologo -v quiet
-        if ($LASTEXITCODE -ne 0) { throw 'The build failed, so nothing was installed.' }
-        $published = Join-Path $build 'publish\BabaClips\release'
-    }
+    # A separate output folder, so a copy running from bin doesn't block the build, and a build that
+    # fails leaves the installed copy alone.
+    Write-Host 'Building...'
+    if (Test-Path $build) { Remove-Item $build -Recurse -Force }
+    dotnet publish (Join-Path $root 'BabaClips.csproj') -c Release --artifacts-path $build --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { throw 'The build failed, so nothing was installed.' }
+    $published = Join-Path $build 'publish\BabaClips\release'
     foreach ($file in $needed) {
-        if (Test-Path (Join-Path $published $file)) { continue }
-        if ($isReady) { throw "This folder has no app\$file, so nothing was installed. Delete the folder, extract the whole zip again with Extract All, and open Install in the new one." }
-        throw "The build has no $file, so nothing was installed."
-    }
-
-    if ($isReady -and -not $Startup -and -not $NoStartup -and -not (Test-Path $exe)) {
-        $Startup = (Read-Host 'Start BabaClips with Windows from now on? (y/n)') -match '^\s*y'
-        if (-not $Administrator -and -not $NoAdministrator) {
-            Write-Host ''
-            Write-Host 'If a game runs as administrator, the BabaClips keys only work there if BabaClips does too.'
-            Write-Host 'It then has full control of this PC, so say no if you are not sure. You can change it later in Settings.'
-            $Administrator = (Read-Host 'Run BabaClips as administrator? (y/n)') -match '^\s*y'
-        }
+        if (-not (Test-Path (Join-Path $published $file))) { throw "The build has no $file, so nothing was installed." }
     }
 
     Assert-NotCapturing   # a game may have started during the build
@@ -115,8 +91,9 @@ try {
     }
 
     New-Link $startMenuLink
-    if ($Startup) { New-Link $startupLink }
     if ($NoStartup -and (Test-Path $startupLink)) { Remove-Item $startupLink }
+    # tray: without the clip window. A shortcut from an older version doesn't have that yet.
+    if ($Startup -or (Test-Path $startupLink)) { New-Link $startupLink 'tray' }
 
     if ($Administrator -or $NoAdministrator) {
         $onOff = if ($Administrator) { 'on' } else { 'off' }
@@ -128,12 +105,11 @@ try {
         else { Write-Host 'That did not work, so whether BabaClips runs as administrator stays as it was. You can try again in Settings.' -ForegroundColor Yellow }
     }
 
-    Start-Process $exe -WorkingDirectory $target
-    if (-not $isReady) { Remove-Item $build -Recurse -Force -ErrorAction SilentlyContinue }
+    Start-Process $exe -ArgumentList 'tray' -WorkingDirectory $target
+    Remove-Item $build -Recurse -Force -ErrorAction SilentlyContinue
 
     Write-Host "BabaClips is installed and running. Its icon is in the tray, and it's in the Start menu."
     if (Test-Path $startupLink) { Write-Host 'It starts with Windows.' }
-    elseif ($isReady) { Write-Host 'It does not start with Windows.' }
     else { Write-Host 'It does not start with Windows. To change that: .\install -Startup' }
     exit 0
 }

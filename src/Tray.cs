@@ -57,12 +57,18 @@ internal sealed class Tray
         if (tray == 0) return false; // still starting, or just quitting
         // Only the program you just opened may bring a window to the front, so pass that on.
         AllowSetForegroundWindow(-1 /* any process, because the clip window has its own */);
-        PostMessageW(tray, WM_OPEN, 0, 0);
-        return true;
+        return PostMessageW(tray, WM_OPEN, 0, 0); // refused for a moment while a tray with more rights starts
+    }
+
+    /// <summary>The same, for a tray that's just starting.</summary>
+    public static void OpenWhenReady()
+    {
+        for (var attempt = 0; attempt < 100 && !OpenRunning(); attempt++) Thread.Sleep(100);
     }
 
     /// <param name="updated">Whether the update that started us worked, or null if there wasn't one.</param>
-    public int Run(bool? updated)
+    /// <param name="open">Show the clip window right away.</param>
+    public int Run(bool? updated, bool open)
     {
         // Windows can't rename a folder that a process is working in, and an update renames the program's own.
         // The programs we start take this over from us.
@@ -94,6 +100,7 @@ internal sealed class Tray
         UpdateIcon(NIM_ADD);
         if (TryLoadSettings()) CleanUp();
         if (updated is not null) AfterUpdate(updated.Value);
+        if (open) OpenLibrary();
 
         var hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, _onForeground, 0, 0,
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
