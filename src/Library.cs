@@ -447,6 +447,7 @@ internal sealed class Library
                 case ("GET", ["cleanup"]): await ReplyJson(c, CleanUpPreview(c.Request.QueryString)); break;
                 case ("GET", ["settings"]): await ReplyJson(c, SettingsView(Settings.Load())); break;
                 case ("POST", ["settings"]): await ChangeSettingsAsync(c); break;
+                case ("POST", ["administrator"]): await ChangeAdministratorAsync(c); break;
                 case ("GET", ["programs"]): await ReplyJson(c, Programs()); break;
                 case ("POST", ["hotkeys", "listen"]): TellTray("hotkeys-off"); await ReplyJson(c, new { }); break;
                 case ("POST", ["hotkeys", "resume"]): TellTray("hotkeys-on"); await ReplyJson(c, new { }); break;
@@ -798,6 +799,7 @@ internal sealed class Library
             output = new { width = outWidth, height = outHeight, kbps = s.BitrateKbps(outWidth, outHeight) },
             folder = s.ResolveOutputFolder(),
             s.ClipPopup, s.ClipSound,
+            administrator = new { on = Administrator.IsOn(s), now = Environment.IsPrivilegedProcess },
             version = Updates.IsRelease ? Updates.Text(Updates.Current) : null,
             s.GpuIndex, cards = GraphicsCards.All.Select(c => new { index = c.Index, name = c.Name }),
         };
@@ -828,6 +830,13 @@ internal sealed class Library
         StartMoving();
         if (root.TryGetProperty("clipPopup", out var popup) && popup.GetBoolean()) TellTray("show-popup");
         if (root.TryGetProperty("clipSound", out var sound) && sound.GetBoolean()) TellTray("play-sound");
+        await ReplyJson(c, SettingsView(Settings.Load()));
+    }
+
+    private async Task ChangeAdministratorAsync(HttpListenerContext c)
+    {
+        using var change = await JsonDocument.ParseAsync(c.Request.InputStream);
+        if (OperatingSystem.IsWindows()) await Administrator.ChangeAsync(change.RootElement.GetProperty("on").GetBoolean());
         await ReplyJson(c, SettingsView(Settings.Load()));
     }
 
@@ -908,7 +917,7 @@ internal sealed class Library
         // Claim it for an instant to find out whether another program has it.
         if (OperatingSystem.IsWindows())
         {
-            if (!Native.RegisterHotKey(0, 1, key.Modifiers, key.Key)) throw new InvalidDataException("Another program already uses that key. Try a different one.");
+            if (!Native.RegisterHotKey(0, 1, key)) throw new InvalidDataException("Another program already uses that key. Try a different one.");
             Native.UnregisterHotKey(0, 1);
         }
         return text;

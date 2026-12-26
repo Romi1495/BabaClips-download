@@ -9,6 +9,7 @@ internal static class Program
     //   BabaClips.exe update   the new version, putting itself in the old one's place. See Updates.
     //   BabaClips.exe test     tries the graphics cards, from the tray menu, and exits.
     //   BabaClips.exe convert  makes an H.264 copy of an H.265 clip for the clip window, and exits.
+    //   BabaClips.exe administrator  turns running as administrator on or off, and exits. See Administrator.
     // When the game closes the engine exits, so idle cost is just the tray process and
     // every byte of GPU/driver memory is handed back to Windows.
     private static int Main(string[] args)
@@ -37,7 +38,18 @@ internal static class Program
         if (args is ["update", var target, var after])
             return Updates.Swap(target, after);
 
-        using var mutex = new Mutex(initiallyOwned: true, "BabaClips.Tray", out var first);
+        if (args is ["administrator", "on" or "off", var user])
+            return Administrator.Set(args[1] == "on", user);
+
+        // Asked before the mutex, which may belong to a tray with more rights and then can't be opened.
+        if (Tray.OpenRunning()) return 0;
+        if (args is [] && Administrator.HandOver()) return 0;
+
+        Mutex mutex;
+        bool first;
+        try { mutex = new Mutex(initiallyOwned: true, "BabaClips.Tray", out first); }
+        catch (UnauthorizedAccessException) { return 0; } // it's just starting or quitting
+        using var _ = mutex;
         if (first) return new Tray().Run(updated: args is ["updated"] ? true : args is ["not-updated"] ? false : null);
 
         // Opened again from the Start menu or a shortcut, so show the clip window.

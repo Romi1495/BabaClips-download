@@ -7,9 +7,20 @@ public readonly record struct Hotkey(uint Modifiers, uint Key)
 
     public bool HasModifiers => (Modifiers & ~NoRepeat) != 0;
 
+    /// <summary>
+    /// Where the key is, for the ones whose code depends on the keyboard layout, or 0. The names stand for a place on a US
+    /// keyboard, as in the clip window: "Tilde" is the key left of 1, which has another code on a German or British one.
+    /// </summary>
+    public uint ScanCode => Key switch
+    {
+        0xC0 => 0x29, 0xBD => 0x0C, 0xBB => 0x0D, 0xDB => 0x1A, 0xDD => 0x1B, 0xDC => 0x2B,
+        0xBA => 0x27, 0xDE => 0x28, 0xBC => 0x33, 0xBE => 0x34, 0xBF => 0x35, _ => 0,
+    };
+
+    /// <param name="scanCode">Where the pressed key is, or 0 if that isn't known, as from some macro programs.</param>
     /// <param name="loose">Also accept Shift or Ctrl held on top of a plain key, as when sprinting or crouching.</param>
-    public bool Matches(uint key, uint held, bool loose) =>
-        Key != 0 && key == Key && (held == (Modifiers & ~NoRepeat) || (loose && !HasModifiers && (held & ~6u) == 0));
+    public bool Matches(uint key, uint scanCode, uint held, bool loose) =>
+        Key != 0 && (ScanCode != 0 && scanCode != 0 ? scanCode == ScanCode : key == Key) && (held == (Modifiers & ~NoRepeat) || (loose && !HasModifiers && (held & ~6u) == 0));
 
     public static bool TryParse(string? text, out Hotkey hotkey)
     {

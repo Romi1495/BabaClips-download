@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Reflection;
 using System.Text;
@@ -75,10 +76,13 @@ internal static partial class Site
     }
 
     // The template goes last: once it's there, everything it refers to is too.
-    private static async Task PutFilesAsync(Aws aws, Dictionary<string, byte[]> files, CancellationToken cancel)
+    private static async Task PutFilesAsync(Aws aws, Dictionary<string, byte[]> files, CancellationToken cancel, Action<string>? done = null)
     {
         foreach (var (name, data) in files.OrderBy(f => f.Key == Template))
+        {
             await aws.PutAsync(name == Template ? PublishedTemplate : name, ContentType(name), FiveMinutes, new MemoryStream(data), null, cancel);
+            done?.Invoke(name);
+        }
     }
 
     private static string ContentType(string name) => Path.GetExtension(name).ToLowerInvariant() switch
@@ -107,7 +111,7 @@ internal static partial class Site
             switch (action)
             {
                 case "preview": await new Preview(folder).RunAsync(); return 0;
-                case "publish": await PublishAsync(folder); return 0;
+                case "publish": return await PublishAsync(folder) ? 0 : 1;
                 default: Console.WriteLine("Use  .\\site  to preview the website, or  .\\site publish  to put it online."); return 1;
             }
         }
@@ -118,41 +122,179 @@ internal static partial class Site
         }
     }
 
-    private static async Task PublishAsync(string folder)
+    /// <returns>False if anything didn't get online. It has said what by then.</returns>
+    private static async Task<bool> PublishAsync(string folder)
     {
-        if (!AwsAccount.Exists) throw new InvalidOperationException("Connect first: right-click the BabaClips tray icon and choose Connect to share clips.");
-        var account = AwsAccount.Load();
-        if (account.IsFriend) throw new InvalidOperationException("This PC has a friend's key, which can share clips but not change the website.");
-        var aws = new Aws(account.AccessKeyId, account.SecretAccessKey, account.Bucket);
-        var domain = Settings.Load().ClipDomain;
         var cancel = CancellationToken.None;
-
-        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-            .Where(f => !Path.GetFileName(f).StartsWith('.'))
-            .ToDictionary(f => Path.GetRelativePath(folder, f).Replace('\\', '/'), File.ReadAllBytes);
-        foreach (var name in files.Keys)
+        var online = new Dictionary<string, byte[]>(); // what each address should show now
+        var files = new Dictionary<string, byte[]>();
+        Aws aws;
+        string domain, distribution;
+        try
         {
-            if (!SafeName().IsMatch(name)) throw new InvalidDataException($"Rename \"{name}\": use only letters, numbers, dots, dashes and underscores.");
-            if (name.Split('/')[0] is "v" or "t" or "d" && name.Contains('/')) throw new InvalidDataException($"The folders v, t and d hold clips. Move \"{name}\" to another one.");
-            _ = ContentType(name); // complain before anything is uploaded
-        }
+            if (!AwsAccount.Exists) throw new InvalidOperationException("Connect first: right-click the BabaClips tray icon and choose Connect to share clips.");
+            var account = AwsAccount.Load();
+            if (account.IsFriend) throw new InvalidOperationException("This PC has a friend's key, which can share clips but not change the website.");
+            aws = new Aws(account.AccessKeyId, account.SecretAccessKey, account.Bucket);
+            var settings = Settings.Load();
+            (domain, distribution) = (settings.ClipDomain, settings.DistributionId.Trim());
 
-        await PutFilesAsync(aws, files, cancel);
-        foreach (var name in files.Keys) Console.WriteLine($"  {name}");
+            files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                .Where(f => !Path.GetFileName(f).StartsWith('.'))
+                .ToDictionary(f => Path.GetRelativePath(folder, f).Replace('\\', '/'), File.ReadAllBytes);
+            foreach (var name in files.Keys)
+            {
+                if (!SafeName().IsMatch(name)) throw new InvalidDataException($"Rename \"{name}\": use only letters, numbers, dots, dashes and underscores.");
+                if (name.Split('/')[0] is "v" or "t" or "d" && name.Contains('/')) throw new InvalidDataException($"The folders v, t and d hold clips. Move \"{name}\" to another one.");
+                _ = ContentType(name); // complain before anything is uploaded
+            }
+
+            await PutFilesAsync(aws, files, cancel, name =>
+            {
+                online[name switch { Template => PublishedTemplate, "index.html" => "", _ => name }] = files[name];
+                Console.WriteLine($"  {name}");
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(online.Count == 0
+                ? "NOT PUBLISHED. Nothing on the website has changed."
+                : $"NOT FINISHED. Only the {online.Count} of {files.Count} files listed above are online, and no clip pages were redrawn.");
+            Console.WriteLine(Uploader.Explain(ex));
+            return false;
+        }
 
         var template = Encoding.UTF8.GetString(files[Template]);
-        var keys = (await aws.ListAsync("", cancel)).Select(o => o.Key).ToHashSet();
-        var ids = keys.Where(k => k.Length == 10 && k.All(char.IsAsciiLetterOrDigit)).ToList();
-        foreach (var id in ids)
+        var skipped = new List<string>();
+        int redrawn = 0, clips = 0;
+        try
         {
-            var saved = keys.Contains($"d/{id}.json") ? await aws.GetAsync($"d/{id}.json", cancel) : null;
-            var page = saved is not null ? JsonSerializer.Deserialize<ClipPage>(saved)! : ReadOldPage(await aws.GetAsync(id, cancel));
-            if (page is not null) await PutPageAsync(aws, domain, id, page, template, cancel);
+            var keys = (await aws.ListAsync("", cancel)).Select(o => o.Key).ToHashSet();
+            var ids = keys.Where(k => k.Length == 10 && k.All(char.IsAsciiLetterOrDigit)).ToList();
+            clips = ids.Count;
+            foreach (var id in ids)
+            {
+                if (await SavedPageAsync(aws, id, keys.Contains($"d/{id}.json"), cancel) is not { } page) { skipped.Add(id); continue; }
+                await PutPageAsync(aws, domain, id, page, template, cancel);
+                redrawn++;
+                if (redrawn <= MostPagesChecked) online[id] = Encoding.UTF8.GetBytes(Render(template, domain, id, page, $"https://{domain}"));
+            }
         }
-        Console.WriteLine($"Published to https://{domain}, along with {ids.Count} clip page{(ids.Count == 1 ? "" : "s")}. It can take 5 minutes to show.");
+        catch (Exception ex)
+        {
+            Console.WriteLine($"NOT FINISHED. The website's own files are online, but only {redrawn} of {(clips == 0 ? "your" : clips)} clip pages were redrawn. The others still work, with the old look.");
+            Console.WriteLine(Uploader.Explain(ex));
+            Console.WriteLine("Run it again to do the rest.");
+            return false;
+        }
+
+        Console.WriteLine($"Uploaded {files.Count} files and redrew {redrawn} clip page{(redrawn == 1 ? "" : "s")}.");
+        if (skipped.Count > 0)
+        {
+            Console.WriteLine($"SKIPPED {skipped.Count} clip page{(skipped.Count == 1 ? "" : "s")}, because the title and date couldn't be read. They keep the old look:");
+            foreach (var id in skipped) Console.WriteLine($"  https://{domain}/{id}");
+        }
+        await ClearCacheAsync(aws, distribution, cancel);
+        return await SeeItOnlineAsync(domain, online) && skipped.Count == 0;
+    }
+
+    /// <summary>Without this the site still updates, only later. So a problem is worth saying, but not worth stopping for.</summary>
+    private static async Task ClearCacheAsync(Aws aws, string distribution, CancellationToken cancel)
+    {
+        if (!DistributionId().IsMatch(distribution))
+        {
+            Console.WriteLine($"Old copies at CloudFront weren't cleared, because DistributionId in {Settings.FilePath} is {(distribution == "" ? "empty" : "not a distribution's ID")}. It's under Outputs of the stack in CloudFormation. They go away by themselves, usually in 5 minutes.");
+            return;
+        }
+        try
+        {
+            await aws.ClearCacheAsync(distribution, cancel);
+            Console.WriteLine("Told CloudFront to clear its old copies.");
+        }
+        catch (Exception ex) when (ex is AwsException or HttpRequestException or TaskCanceledException)
+        {
+            var reason = ex is AwsException { Code: "AccessDenied" or "NoSuchDistribution" }
+                ? "AWS refused. Check DistributionId in settings.json against the stack's outputs in CloudFormation."
+                : Uploader.Explain(ex);
+            Console.WriteLine($"Old copies at CloudFront weren't cleared. {reason} They go away by themselves, usually in 5 minutes.");
+        }
+    }
+
+    /// <summary>What a shared clip's page says, or null if that can't be read.</summary>
+    private static async Task<ClipPage?> SavedPageAsync(Aws aws, string id, bool hasDetails, CancellationToken cancel)
+    {
+        if (!hasDetails) return ReadOldPage(await aws.GetAsync(id, cancel));
+        try { return await aws.GetAsync($"d/{id}.json", cancel) is { } saved ? JsonSerializer.Deserialize<ClipPage>(saved) : null; }
+        catch (JsonException) { return null; }
+    }
+
+    private const int MostPagesChecked = 20; // the firewall in babaclips.yaml stops an address that asks too much
+    private static readonly string? TestSite = Environment.GetEnvironmentVariable("BABACLIPS_TEST_SITE"); // stands in for https://babaclips.com
+
+    // CloudFront keeps a separate copy for each of these, and one can be old while another is new. Browsers send the first.
+    private static readonly string[] Encodings = ["gzip, br", "gzip", "br", "identity"];
+
+    /// <summary>
+    /// Opens the website like a visitor would, until everything is the new version. CloudFront may keep the
+    /// old one for five minutes, so it waits a little longer than that. It only sees the copies at the
+    /// CloudFront location nearest to this PC.
+    /// </summary>
+    private static async Task<bool> SeeItOnlineAsync(string domain, Dictionary<string, byte[]> online)
+    {
+        var site = TestSite ?? $"https://{domain}";
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var left = online.Keys.ToDictionary(path => path, _ => new Queue<string>(Encodings));
+        var problem = "";
+        Console.WriteLine($"Checking {site}. This can take 5 minutes. You can close the window, because the upload is done.");
+        for (var until = Environment.TickCount64 + 330_000; ; await Task.Delay(TimeSpan.FromSeconds(15)))
+        {
+            try
+            {
+                foreach (var (path, encodings) in left.ToList())
+                {
+                    while (encodings.TryPeek(out var encoding))
+                    {
+                        using var request = new HttpRequestMessage(HttpMethod.Get, $"{site}/{path}");
+                        request.Headers.TryAddWithoutValidation("Accept-Encoding", encoding);
+                        using var response = await http.SendAsync(request);
+                        if (!response.IsSuccessStatusCode) problem = $"{path} answers with error {(int)response.StatusCode}";
+                        else if (!(await UnpackAsync(response.Content)).AsSpan().SequenceEqual(online[path])) problem = $"{path} is still the old version";
+                        else { encodings.Dequeue(); continue; }
+                        break; // the other copies can wait for the next round, which keeps the number of requests down
+                    }
+                    if (encodings.Count == 0) left.Remove(path);
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { problem = " couldn't be reached from this PC"; }
+            if (left.Count == 0)
+            {
+                Console.WriteLine("PUBLISHED. The new version is online. If your browser still shows the old one, press Ctrl+F5.");
+                return true;
+            }
+            if (Environment.TickCount64 > until) break;
+        }
+        Console.WriteLine($"UPLOADED, BUT NOT SEEN ONLINE YET. {site}/{problem}{(left.Count == 1 ? "" : $". In all, {left.Count} of {online.Count} are missing")}. Look again in a few minutes.");
+        return false;
+    }
+
+    private static async Task<byte[]> UnpackAsync(HttpContent content)
+    {
+        await using var packed = await content.ReadAsStreamAsync();
+        await using Stream plain = content.Headers.ContentEncoding.LastOrDefault() switch
+        {
+            "gzip" => new GZipStream(packed, CompressionMode.Decompress),
+            "br" => new BrotliStream(packed, CompressionMode.Decompress),
+            _ => packed,
+        };
+        using var all = new MemoryStream();
+        try { await plain.CopyToAsync(all); }
+        catch (InvalidDataException) { return []; } // damaged, so it isn't the new version either
+        catch (IOException ex) { throw new HttpRequestException(ex.Message, ex); }
+        return all.ToArray();
     }
 
     [GeneratedRegex(@"^[A-Za-z0-9._/-]+$")] private static partial Regex SafeName();
+    [GeneratedRegex(@"^[A-Z0-9]+$")] private static partial Regex DistributionId();
 
     /// <summary>Pages shared before d/ID.json existed. Their HTML was always the same, so read it from there.</summary>
     internal static ClipPage? ReadOldPage(byte[]? data)

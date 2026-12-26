@@ -387,6 +387,14 @@ internal static class Engine
         return !output.IsActive;
     }
 
+    /// <summary>What OBS can't start without on Windows, or can't capture a game without.</summary>
+    private static readonly string[] NeededFiles =
+    [
+        "obs.dll", "libobs-d3d11.dll", "libobs-winrt.dll", "core/win-capture/win-capture.dll", "core/win-wasapi/win-wasapi.dll", "core/obs-ffmpeg/obs-ffmpeg.dll",
+        .. new[] { "default", "opaque", "solid", "repeat", "format_conversion", "bicubic_scale", "lanczos_scale", "area", "bilinear_lowres_scale", "premultiplied_alpha" }
+            .Select(f => $"data/libobs/{f}.effect"),
+    ];
+
     private static ObsContext InitializeObs(CaptureTarget target, Settings settings, int outWidth, int outHeight)
     {
         var root = AppContext.BaseDirectory;
@@ -394,8 +402,13 @@ internal static class Engine
 
         if (OperatingSystem.IsWindows())
         {
-            if (!File.Exists(Path.Combine(root, "obs.dll")))
-                throw new FileNotFoundException("The OBS runtime is missing. Run setup.ps1, then rebuild.");
+            // Without its .effect files OBS only says "Video reset failed", which helps nobody.
+            Console.WriteLine($"BabaClips {Updates.Text(Updates.Current)} in {root}");
+            if (NeededFiles.Where(f => !File.Exists(Path.Combine(root, f))).ToList() is { Count: > 0 } missing)
+            {
+                Console.WriteLine($"Missing: {string.Join(", ", missing)}");
+                throw new FileNotFoundException("Some of BabaClips' own files are missing, so it can't record. Install it again. Your clips and settings stay.");
+            }
             bin = Path.Combine(root, "core", "%module%");
             data = Path.Combine(root, "core", "%module%", "data");
             libobs = Path.Combine(root, "data", "libobs");

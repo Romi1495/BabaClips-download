@@ -62,9 +62,27 @@ internal static class Native
     [DllImport("user32")] public static extern int GetMessageW(out MSG msg, nint hwnd, uint min, uint max);
     [DllImport("user32")] public static extern nint DispatchMessageW(ref MSG msg);
     [DllImport("user32")] public static extern bool PostMessageW(nint hwnd, uint msg, nint w, nint l);
+    [DllImport("user32")] private static extern bool ChangeWindowMessageFilterEx(nint hwnd, uint msg, uint action, nint result);
+    public static void AllowFromAnyone(nint hwnd, uint msg) => ChangeWindowMessageFilterEx(hwnd, msg, 1 /* allow */, 0);
     [DllImport("user32")] public static extern void PostQuitMessage(int code);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessageW(string name);
-    [DllImport("user32", SetLastError = true)] public static extern bool RegisterHotKey(nint hwnd, int id, uint mods, uint vk);
+    [DllImport("user32", SetLastError = true)] private static extern bool RegisterHotKey(nint hwnd, int id, uint mods, uint vk);
+    [DllImport("user32")] private static extern nint GetKeyboardLayout(uint thread);
+    [DllImport("user32")] private static extern uint MapVirtualKeyExW(uint code, uint type, nint layout);
+
+    /// <summary>Registers a hotkey by the code its key has in the layout of the window in front.</summary>
+    public static bool RegisterHotKey(nint hwnd, int id, Hotkey hotkey, uint extraModifiers = 0)
+    {
+        const uint scanCodeToKey = 3;
+        var key = hotkey.Key;
+        if (hotkey.ScanCode != 0)
+        {
+            var layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), out _));
+            if (MapVirtualKeyExW(hotkey.ScanCode, scanCodeToKey, layout) is not 0 and var local) key = local;
+        }
+        return RegisterHotKey(hwnd, id, hotkey.Modifiers | extraModifiers, key);
+    }
+
     [DllImport("user32")] public static extern bool UnregisterHotKey(nint hwnd, int id);
     [DllImport("user32")] public static extern nint SetTimer(nint hwnd, nint id, uint ms, nint proc);
     [DllImport("user32")] public static extern bool KillTimer(nint hwnd, nint id);
@@ -123,7 +141,8 @@ internal static class Native
         return RegisterRawInputDevices(ref device, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
     }
 
-    public static (uint Key, bool Down)? ReadKey(nint input)
+    /// <summary>The scan code is 0 for keys that share theirs with another, such as the number pad's slash.</summary>
+    public static (uint Key, uint ScanCode, bool Down)? ReadKey(nint input)
     {
         const uint ridInput = 0x10000003, keyboard = 1;
         const ushort up = 1, extended = 2;
@@ -139,7 +158,7 @@ internal static class Native
                 0x2D => 0x60, 0x23 => 0x61, 0x28 => 0x62, 0x22 => 0x63, 0x25 => 0x64, 0x0C => 0x65,
                 0x27 => 0x66, 0x24 => 0x67, 0x26 => 0x68, 0x21 => 0x69, 0x2E => 0x6E, _ => key,
             };
-        return (key, (data.Flags & up) == 0);
+        return (key, (data.Flags & extended) == 0 ? data.MakeCode : 0u, (data.Flags & up) == 0);
     }
 
     public delegate bool EnumProc(nint hwnd, nint param);
@@ -182,6 +201,29 @@ internal static class Native
             return false;
         }, 0);
         return found;
+    }
+
+    [DllImport("advapi32", SetLastError = true)] private static extern bool OpenProcessToken(nint process, uint access, out nint token);
+    [DllImport("advapi32")] private static extern bool GetTokenInformation(nint token, int kind, out uint value, uint size, out uint needed);
+
+    /// <summary>
+    /// Whether a program runs as administrator while we don't, so Windows keeps its key presses from us. We may not look
+    /// into such a program, and that refusal is the usual sign.
+    /// </summary>
+    public static bool RunsAboveUs(uint pid)
+    {
+        const uint query = 0x8;
+        const int elevation = 20, accessDenied = 5;
+        if (Environment.IsPrivilegedProcess) return false;
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == 0) return false;
+        try
+        {
+            if (!OpenProcessToken(process, query, out var token)) return Marshal.GetLastWin32Error() == accessDenied;
+            try { return GetTokenInformation(token, elevation, out var elevated, 4, out _) && elevated != 0; }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(process); }
     }
 
     public static string? ProcessExe(uint pid)

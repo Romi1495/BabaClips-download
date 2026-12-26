@@ -36,10 +36,12 @@ GOOD TO KNOW
 - Click the icon to see, trim and share your clips. The clip key and everything else can be changed in Settings.
 - If your clips are black and your PC has two graphics cards, choose the other one under Graphics card in
   Settings. "Test graphics cards" in the icon's menu makes a report you can send back if something's wrong.
+- If your keys do nothing in a game, that game may run as administrator. Turn on "Run as administrator" in
+  Settings, under Keys, then quit BabaClips from its icon and open it again.
 - Clips are in Videos\BabaClips. When the folder is full, the oldest full recordings are deleted first, then
   the oldest clips you never shared. The limit is in Settings, under Storage.
-- To remove BabaClips: quit it from its icon, then delete %LOCALAPPDATA%\Programs\BabaClips and the
-  BabaClips shortcut in the Start menu.
+- To remove BabaClips: turn off "Run as administrator" in Settings if you use it, quit BabaClips from its
+  icon, then delete %LOCALAPPDATA%\Programs\BabaClips and the BabaClips shortcut in the Start menu.
 
 
 LICENCE

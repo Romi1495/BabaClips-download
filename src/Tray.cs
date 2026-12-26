@@ -36,6 +36,7 @@ internal sealed class Tray
     private uint _gamePid, _skipPid;
     private bool _ready, _recording, _quitting, _stoppedByUser;
     private string _lastExe = "", _lastStatus = "";
+    private string? _problem; // why capture ended by itself, shown in the clip window until the game closes or capture works again
     private DateTime _recordingSince;
     private int _uploadPercent = -1; // -1 when idle
     private Settings _settings = new();
@@ -49,13 +50,15 @@ internal sealed class Tray
     }
 
     /// <summary>Asks the tray that's already running to show the clip window.</summary>
-    public static void OpenRunning()
+    /// <returns>False if none is running.</returns>
+    public static bool OpenRunning()
     {
         var tray = FindWindowW(WindowClass, "BabaClips");
-        if (tray == 0) return; // still starting, or just quitting
+        if (tray == 0) return false; // still starting, or just quitting
         // Only the program you just opened may bring a window to the front, so pass that on.
         AllowSetForegroundWindow(-1 /* any process, because the clip window has its own */);
         PostMessageW(tray, WM_OPEN, 0, 0);
+        return true;
     }
 
     /// <param name="updated">Whether the update that started us worked, or null if there wasn't one.</param>
@@ -86,6 +89,8 @@ internal sealed class Tray
         _iconLive = LoadIcon("tray-live", iconSize);
         _iconRecording = LoadIcon("tray-recording", iconSize);
         _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+        // As administrator, Windows would block these from the installer, a second start and the taskbar.
+        foreach (var message in new[] { WM_ENDSESSION, WM_OPEN, WM_TRAY, _taskbarCreated }) AllowFromAnyone(_hwnd, message);
         UpdateIcon(NIM_ADD);
         if (TryLoadSettings()) CleanUp();
         if (updated is not null) AfterUpdate(updated.Value);
@@ -129,6 +134,7 @@ internal sealed class Tray
 
                 case WM_TIMER when w == GameExitTimer:
                     if (!ProcessAlive(_gamePid)) StopCapture();
+                    else FollowGame(ProcessInFront()); // in case Windows' notice came before the game was really in front
                     return 0;
 
                 case WM_TIMER when w == SettingsTimer:
@@ -192,12 +198,17 @@ internal sealed class Tray
         {
             if (hwnd == 0 || _quitting) return;
             GetWindowThreadProcessId(hwnd, out var pid);
-            if (_engine is { StopRequested: false } && _gamePid != 0 && pid == _gamePid != _keysActive) BindHotkeys();
+            FollowGame(pid);
             if (pid == 0 || pid == Environment.ProcessId || ProcessExe(pid) is not { } exe) return;
 
             if (exe.ToLowerInvariant() is not ("explorer.exe" or "babaclips.exe")) // nor the clip window
                 _lastExe = exe;
 
+            if (_problem is not null && _skipPid != 0 && !ProcessAlive(_skipPid))
+            {
+                _problem = null;
+                SendStatus();
+            }
             if (_engine is not null || pid == _skipPid) return;
             if (!_settings.Games.Contains(exe, StringComparer.OrdinalIgnoreCase)) return;
 
@@ -210,7 +221,7 @@ internal sealed class Tray
                 WindowClass = ClassName(hwnd),
                 Width = width,
                 Height = height,
-            }, pid);
+            }, pid, front: pid);
         }
         catch (Exception ex)
         {
@@ -218,12 +229,14 @@ internal sealed class Tray
         }
     }
 
-    private void StartCapture(CaptureTarget target, uint pid)
+    /// <param name="front">The process in front, if Windows just told us. Asking it can still give the one before, or none.</param>
+    private void StartCapture(CaptureTarget target, uint pid, uint front = 0)
     {
         if (_engine is not null || !TryLoadSettings()) return;
 
         CloseInput(_test); // a game matters more than a test
         _ready = _recording = false;
+        _problem = null;
         _gamePid = pid;
         _engineFingerprint = _settings.CaptureFingerprint();
         _bookmarks = _settings.RecordFullSessions;
@@ -237,7 +250,14 @@ internal sealed class Tray
         foreach (var text in new[] { _settings.ClipHotkey, _settings.RecordHotkey })
             if (text.Length > 0 && !Hotkey.TryParse(text, out _))
                 Notify("Key not understood", $"\"{text}\" in settings.json isn't a key BabaClips knows. Choose one in Settings.", warning: true);
-        BindHotkeys();
+        BindHotkeys(front);
+        if (pid != 0 && RunsAboveUs(pid))
+        {
+            _engine.Log("The game seems to run as administrator, so Windows may keep its key presses from BabaClips");
+            if (_warnedAbout != target.Exe)
+                Notify("Your keys may not work here", $"{GameName(target)} seems to run as administrator, and Windows then hides your key presses from BabaClips. You can let BabaClips run as administrator too, in Settings under Keys.", warning: true);
+            _warnedAbout = target.Exe;
+        }
         UpdateIcon(NIM_MODIFY);
     }
 
@@ -298,8 +318,26 @@ internal sealed class Tray
     private bool _keysActive;
     private uint _heldKey;
     private long _lastPress;
+    private string _warnedAbout = ""; // the last game that ran as administrator
 
-    private void BindHotkeys()
+    private static uint ProcessInFront()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
+        return pid;
+    }
+
+    /// <summary>Whether it's the captured game. OBS finds that by its program, so a second process of the same one counts too.</summary>
+    private bool IsGame(uint pid) =>
+        pid == _gamePid || (_engine is not null && _engine.Target.Exe.Equals(ProcessExe(pid), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Switches the keys on or off when the game comes to the front or leaves it.</summary>
+    private void FollowGame(uint front)
+    {
+        if (front == 0) return; // between two windows
+        if (_engine is { StopRequested: false } && _gamePid != 0 && IsGame(front) != _keysActive) BindHotkeys(front);
+    }
+
+    private void BindHotkeys(uint front = 0)
     {
         ReleaseHotkeys();
         if (_hotkeysPaused) return;
@@ -307,8 +345,12 @@ internal sealed class Tray
         var desktop = _gamePid == 0;
         if (!desktop)
         {
-            GetWindowThreadProcessId(GetForegroundWindow(), out var front);
-            if (front != _gamePid) return;
+            if (front == 0) front = ProcessInFront();
+            if (!IsGame(front))
+            {
+                _engine?.Log($"Not listening for keys: {(front == 0 ? "nothing" : ProcessExe(front) ?? "an unknown program")} is in front");
+                return;
+            }
         }
 
         _keysActive = true;
@@ -337,20 +379,20 @@ internal sealed class Tray
 
     private bool RegisterKeys()
     {
-        if (Hotkey.TryParse(_settings.RecordHotkey, out var record)) RegisterHotKey(_hwnd, HotkeyRecord, record.Modifiers, record.Key);
-        if (!Hotkey.TryParse(_settings.ClipHotkey, out var clip) || !RegisterHotKey(_hwnd, HotkeyClip, clip.Modifiers, clip.Key)) return false;
+        if (Hotkey.TryParse(_settings.RecordHotkey, out var record)) RegisterHotKey(_hwnd, HotkeyRecord, record);
+        if (!Hotkey.TryParse(_settings.ClipHotkey, out var clip) || !RegisterHotKey(_hwnd, HotkeyClip, clip)) return false;
         if (!clip.HasModifiers)
         {
             // Registered hotkeys need an exact match, and Shift or Ctrl may be held to sprint or crouch.
-            RegisterHotKey(_hwnd, HotkeyClipShift, clip.Modifiers | ModShift, clip.Key);
-            RegisterHotKey(_hwnd, HotkeyClipCtrl, clip.Modifiers | ModCtrl, clip.Key);
+            RegisterHotKey(_hwnd, HotkeyClipShift, clip, ModShift);
+            RegisterHotKey(_hwnd, HotkeyClipCtrl, clip, ModCtrl);
         }
         return true;
     }
 
     private void OnRawKey(nint input)
     {
-        if (!_keysActive || ReadKey(input) is not var (key, down)) return;
+        if (!_keysActive || ReadKey(input) is not var (key, scanCode, down)) return;
         if (!down)
         {
             if (key == _heldKey) _heldKey = 0;
@@ -362,8 +404,8 @@ internal sealed class Tray
         var held = (Held(0x12) ? 1u : 0) | (Held(0x11) ? 2u : 0) | (Held(0x10) ? 4u : 0) | (Held(0x5B) || Held(0x5C) ? 8u : 0);
 
         // The record key is checked first and strictly, so Ctrl+F9 can sit next to a clip key of F9.
-        var record = Hotkey.TryParse(_settings.RecordHotkey, out var r) && r.Matches(key, held, loose: false);
-        if (!record && !(Hotkey.TryParse(_settings.ClipHotkey, out var c) && c.Matches(key, held, loose: true))) return;
+        var record = Hotkey.TryParse(_settings.RecordHotkey, out var r) && r.Matches(key, scanCode, held, loose: false);
+        if (!record && !(Hotkey.TryParse(_settings.ClipHotkey, out var c) && c.Matches(key, scanCode, held, loose: true))) return;
         _heldKey = key;
         KeyPressed(record, "raw input");
     }
@@ -428,8 +470,11 @@ internal sealed class Tray
                 Notify("BabaClips", "The video encoder stopped working, so capture restarts with another one.", warning: true);
                 break;
             case "warning":
-            case "error":
                 Notify("BabaClips", data, warning: true);
+                break;
+            case "error":
+                _problem = data;
+                Notify("Capture stopped", data, warning: true);
                 break;
         }
         UpdateIcon(NIM_MODIFY);
@@ -450,8 +495,12 @@ internal sealed class Tray
         // Leave this game alone if the user stopped it, or if the engine failed (avoids a restart loop).
         _skipPid = crashed || _stoppedByUser ? _gamePid : 0;
         _stoppedByUser = false;
-        if (crashed)
+        if (!crashed) _problem = null;
+        else if (_problem is null) // otherwise it said why, and this would cover that up
+        {
+            _problem = "It stopped by itself. Restart the game to try again.";
             Notify("Capture stopped", $"The capture engine exited (code {code}). Use Open log for details.", warning: true);
+        }
 
         UpdateIcon(NIM_MODIFY);
         if (_quitting) return;
@@ -923,6 +972,7 @@ internal sealed class Tray
             game = _engine is null ? "" : GameName(_engine.Target),
             since = _recording ? _recordingSince : (DateTime?)null,
             bookmarks = _engine is null ? _settings.RecordFullSessions : _bookmarks,
+            problem = _engine is null ? _problem : null,
         });
         if (status == _lastStatus) return;
         _lastStatus = status;

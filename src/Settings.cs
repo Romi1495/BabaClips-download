@@ -56,6 +56,9 @@ public sealed class Settings
     public bool ClipPopup { get; set; } = true;
     public bool ClipSound { get; set; } = true;
 
+    /// <summary>The BabaClips.exe that starts as administrator, or empty. Change it in Settings, because it goes with a task in Windows. See <see cref="Administrator"/>.</summary>
+    public string AdministratorFor { get; set; } = "";
+
     /// <summary>Empty means Videos\BabaClips.</summary>
     public string OutputFolder { get; set; } = "";
 
@@ -70,6 +73,9 @@ public sealed class Settings
 
     /// <summary>Where uploaded clips live. Changing it doesn't move links you've already shared.</summary>
     public string ClipDomain { get; set; } = "babaclips.com";
+
+    /// <summary>The website's CloudFront distribution, so publishing can clear the copies it keeps. It's DistributionId in the stack's outputs.</summary>
+    public string DistributionId { get; set; } = "";
 
     /// <summary>Uploads stop here so storage stays under $5 a month. 0 removes the limit.</summary>
     public int StorageLimitGb { get; set; } = 200;

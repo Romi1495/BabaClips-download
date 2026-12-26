@@ -482,7 +482,8 @@ function paintStatus(next) {
     finishing: ['Saving the recording', status.game],
     stopping: ['Finishing up', status.game],
   }[status.state];
-  box.className = status.state === 'ready' && status.bookmarks ? 'off' : status.state;
+  if (status.problem) says.splice(0, 2, 'Capture stopped', status.problem);
+  box.className = status.problem ? 'problem' : status.state === 'ready' && status.bookmarks ? 'off' : status.state;
   does.textContent = says[0];
   what.textContent = says[1];
   clock.hidden = status.state !== 'recording';
@@ -1112,6 +1113,12 @@ function paintSettings() {
   $('feedback').textContent = full ? 'When you add a bookmark' : 'When you save a clip';
   $('clip-length').hidden = full;
   $('clip-popup').checked = o.clipPopup;
+  const admin = o.administrator;
+  $('administrator').checked = admin.on;
+  $('administrator-note').textContent = admin.on === admin.now
+    ? 'Only if your keys do nothing in a game that runs as administrator. BabaClips then has full control of this PC.'
+    : admin.on ? 'Starts the next time BabaClips opens. To do that now, choose Quit in the tray menu and open it again.'
+    : 'BabaClips has those rights right now, but won\'t the next time it opens normally. Turn this on to keep them.';
   $('clip-sound').checked = o.clipSound;
   $('microphone').checked = o.microphone;
   $('voice').checked = !!o.voiceApp;
@@ -1364,6 +1371,12 @@ function change(values) {
   });
 }
 for (const el of document.querySelectorAll('#settings .pick[data-setting]')) picker(el, value => change({ [el.dataset.setting]: value }));
+$('administrator').onchange = async e => {
+  e.target.disabled = true; // Windows is asking
+  try { options = await call('/administrator', { on: e.target.checked }); } catch (error) { say(error.message); }
+  e.target.disabled = false;
+  if (inSettings()) paintSettings();
+};
 for (const el of document.querySelectorAll('#settings input[data-setting]')) el.onchange = () => change({ [el.dataset.setting]: el.checked });
 for (const el of $('mode').querySelectorAll('input')) el.onchange = async () => {
   await change({ recordFullSessions: el.value === 'true' });

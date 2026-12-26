@@ -86,7 +86,7 @@ internal static class Updates
         ZipFile.ExtractToDirectory(zip, folder); // refuses paths that lead outside the folder
         File.Delete(zip);
         var app = Path.Combine(folder, $"BabaClips-{Text(update.Version)}", "app");
-        foreach (var file in new[] { "BabaClips.exe", "BabaClips.dll", "coreclr.dll", "obs.dll", "WebView2Loader.dll" })
+        foreach (var file in new[] { "BabaClips.exe", "BabaClips.dll", "coreclr.dll", "obs.dll", "WebView2Loader.dll", "core/win-capture/win-capture.dll", "data/libobs/default.effect" })
             if (!File.Exists(Path.Combine(app, file))) throw new InvalidDataException($"The update has no {file}, so it wasn't installed.");
         if (Short(AssemblyName.GetAssemblyName(Path.Combine(app, "BabaClips.dll")).Version!) != update.Version)
             throw new InvalidDataException("The update isn't the version it says it is, so it wasn't installed.");

@@ -97,6 +97,20 @@ public sealed class Aws(string accessKeyId, string secretAccessKey, string bucke
         return (Find("Account"), Find("Arn").Split('/')[^1]); // arn:aws:iam::123456789012:user/0a
     }
 
+    /// <summary>Makes CloudFront forget every copy it has kept, so visitors get what's in the bucket now. Takes seconds.</summary>
+    public async Task ClearCacheAsync(string distributionId, CancellationToken cancel)
+    {
+        // "/*" counts as one path, however many files it covers. AWS wants a different reference each time.
+        var body = "<InvalidationBatch xmlns=\"http://cloudfront.amazonaws.com/doc/2020-05-31/\"><Paths><Quantity>1</Quantity><Items><Path>/*</Path></Items></Paths>"
+            + $"<CallerReference>babaclips-{Guid.NewGuid():N}</CallerReference></InvalidationBatch>";
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"{TestEndpoint ?? "https://cloudfront.amazonaws.com"}/2020-05-31/distribution/{distributionId}/invalidation")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "text/xml"),
+        };
+        (await SendAsync(request, "cloudfront", Hash(body), cancel)).Dispose();
+    }
+
     private string BucketUrl => TestEndpoint is null
         ? $"https://{bucket}.s3.{Region}.amazonaws.com/"
         : $"{TestEndpoint}/{bucket}/";

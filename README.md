@@ -26,8 +26,9 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 | `.\install` | Install, or update after a change. It closes a running BabaClips first, which also stops uploads, and refuses while a game is being captured |
 | `.\install -Startup` | The same, and BabaClips starts with Windows from now on |
 | `.\install -NoStartup` | The same, and it no longer starts with Windows |
+| `.\install -Administrator` | The same, and BabaClips runs as administrator from now on. Windows asks once. `-NoAdministrator` undoes it |
 
-If the build fails, the installed copy stays as it was. Opening BabaClips from the Start menu while it's already running shows the clip window. To remove it, quit it from the tray, then delete that folder and the BabaClips shortcut in the Start menu, plus the one in `shell:startup` if you used `-Startup`. Your clips and settings are elsewhere and stay.
+If the build fails, the installed copy stays as it was. Opening BabaClips from the Start menu while it's already running shows the clip window. To remove it, first turn off **Run as administrator** in Settings if you use it, quit BabaClips from the tray, then delete that folder and the BabaClips shortcut in the Start menu, plus the one in `shell:startup` if you used `-Startup`. Your clips and settings are elsewhere and stay.
 
 While working on the code, `dotnet run -c Release` still runs it straight from this folder. Quit the installed one first, because only one can run at a time.
 
@@ -150,6 +151,8 @@ It needs a token that may only write to the public repository. On GitHub, open *
 
 `.\release 1.0` makes the same zips in the `release` folder on your own PC, without putting anything online.
 
+**Running as administrator.** It's off by default. The switch is in Settings under **Keys**, and the friends' installer asks. It makes a task in Windows' Task Scheduler that may start BabaClips with those rights, so Windows asks once and not at each start. Every normal start, also with Windows, goes through that task. The price: BabaClips and what it opens have full control of the PC, and because its folder is yours, any other program running under your account could change `BabaClips.exe` and get those rights too. Drives you connected from another PC with a letter may not be visible to it either. So only turn it on if a game needs it.
+
 **Updates.** Each time the clip window opens, a published copy asks GitHub for the newest version. If there is one, a green button shows above **Settings**. It downloads the new version, compares it with the SHA-256 that GitHub has for it, and puts it beside the installed one. Once no game is being captured and nothing is being trimmed, shared, moved or imported, BabaClips closes, the two folders swap names, and it opens again. If the new version doesn't start, the old one comes back. `%LOCALAPPDATA%\BabaClips\update-error.log` says why. A copy you built yourself with `.\install` has no version number and never updates itself, so use `git pull` and `.\install` there.
 
 ## Changing the website
@@ -161,6 +164,7 @@ The website is the plain HTML and CSS in `cloud/site`:
 | `style.css` | Colours, fonts and layout for every page |
 | `clip.html` | The page people see when they open a clip. BabaClips fills in `{{title}}`, `{{date}}` and so on |
 | `index.html`, `404.html`, `icon.svg` | The home page, the "not found" page and the icon |
+| `images` | The home page's pictures. `card.jpg` is what Discord shows for a link to babaclips.com |
 
 From this folder:
 
@@ -169,7 +173,7 @@ From this folder:
 .\site publish    # puts it online and redraws every clip you've already shared
 ```
 
-Changes take up to 5 minutes to show. The app itself doesn't need rebuilding or restarting. You can add images, scripts and fonts too; everything in the folder is published, apart from files whose names start with a dot.
+Put the stack's `DistributionId` in `settings.json` once, and changes show within seconds. Without it they take 5 minutes, sometimes longer. `publish` waits for them and ends with **PUBLISHED** once the new version is really online. Otherwise it says what didn't get there, and which clip pages it had to skip. The app itself doesn't need rebuilding or restarting. You can add images, scripts and fonts too; everything in the folder is published, apart from files whose names start with a dot.
 
 To change the app's own window, edit `src/ui` and rebuild. All its colours are at the top of `app.css`. The app and tray icons are in `icons`, made from `cat.jpg` by `make.py`. The two sounds are in `sounds`, also made by a `make.py`.
 
@@ -198,6 +202,7 @@ The same settings, and a few rarely needed ones, are in `%LOCALAPPDATA%\BabaClip
 | `OutputFolder` | empty | Where clips are saved. Empty means `Videos\BabaClips` |
 | `DeadlockNames` | false | Look up your Deadlock hero and score on deadlock-api.com |
 | `ClipDomain` | `babaclips.com` | Used for new links |
+| `DistributionId` | empty | Lets `.\site publish` clear CloudFront's old copies. It's under Outputs of the stack in CloudFormation |
 | `StorageLimitGb` | 200 | Uploads stop here, about $4.60 a month. 0 removes the limit |
 | `FriendLimitGb` | 10 | The same with a friend's key, counting only their own clips |
 
@@ -245,9 +250,10 @@ Clips and full recordings share one video encoder: NVENC on NVIDIA cards, AMF on
 - **A warning about the video encoder:** the encoder of the graphics card OBS runs on didn't work, so another card or the CPU does it, which costs some speed. Updating the graphics driver is the first thing to try. **Test graphics cards** in the tray menu shows what works.
 - **Clips stutter while the game is smooth:** the GPU is probably at 100%. Cap the game's frame rate a little below its maximum.
 - **Exclusive fullscreen games:** use borderless if the capture is black or frozen.
-- **The clip key does nothing:** look for `Listening for` and `key pressed` lines in **Open log**. Some games, such as League of Legends, switch off Windows hotkeys, so BabaClips also listens through raw keyboard input. That in turn doesn't reach it from games running as administrator.
+- **The clip key does nothing:** look for `Listening for` and `key pressed` lines in **Open log**. Some games, such as League of Legends, switch off Windows hotkeys, so BabaClips also listens through raw keyboard input. That in turn doesn't reach it from games running as administrator, which BabaClips warns about. League of Legends as administrator blocks both. Either stop the game from running as administrator, under Properties > Compatibility of its program, or turn on **Run as administrator** in BabaClips' Settings. Use that switch and not the Compatibility box on `BabaClips.exe`: with the box, Windows asks for permission at every start, and doesn't start BabaClips when you sign in. `Not listening` lines say which program was in front instead of the game.
 - **No voice chat track audio:** per-app audio looks for one of the app's windows, so Discord may not be picked up while it's closed to the tray. Not verified; open its window once if this happens.
-- **Capture stopped with an error:** that game is skipped until you restart it. **Open log** shows why.
+- **"Some of BabaClips' own files are missing":** install it again from a freshly extracted zip. Clips and settings stay. **Open log** lists the files. If they go missing again, look at what the virus scanner removed.
+- **Capture stopped with an error:** the clip window shows the reason at the top left. That game is skipped until you restart it. **Open log** shows why.
 - **Windowed games** are recorded on a canvas the size of the monitor, scaled to fit.
 
 ## Testing graphics cards

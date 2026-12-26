@@ -52,7 +52,7 @@ try {
     dotnet publish (Join-Path $root 'BabaClips.csproj') -c Release -r win-x64 --self-contained --artifacts-path $build "-p:Version=$Version" --nologo -v quiet
     if ($LASTEXITCODE -ne 0) { throw 'The build failed, so nothing was made.' }
     $published = Join-Path $build 'publish/BabaClips/release_win-x64'
-    foreach ($file in 'BabaClips.exe', 'coreclr.dll', 'obs.dll', 'WebView2Loader.dll', 'core/win-capture/win-capture.dll') {
+    foreach ($file in 'BabaClips.exe', 'coreclr.dll', 'obs.dll', 'WebView2Loader.dll', 'core/win-capture/win-capture.dll', 'data/libobs/default.effect') {
         if (-not (Test-Path (Join-Path $published $file))) { throw "The build has no $file, so nothing was made." }
     }
 
