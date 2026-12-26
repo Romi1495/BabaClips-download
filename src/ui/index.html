@@ -176,7 +176,7 @@
     </div>
     <div class="option">
       <label for="clip-sound">Play a sound</label>
-      <p>A lower one plays if it didn't work. Silent while you capture the desktop, so it isn't recorded.</p>
+      <p id="clip-sound-note"></p>
       <input type="checkbox" role="switch" id="clip-sound" data-setting="clipSound">
     </div>
     </section>
@@ -227,12 +227,22 @@
     <h2>Sound</h2>
     <div class="option">
       <label for="microphone">Record your microphone</label>
-      <p>Uses the default microphone in Windows.</p>
       <input type="checkbox" role="switch" id="microphone" data-setting="microphone">
     </div>
     <div class="option">
+      <label for="desktop-sound">Record all sound on this PC</label>
+      <p>Music, notifications and videos in your browser will be in your clips too, also when you share them.</p>
+      <input type="checkbox" role="switch" id="desktop-sound" data-setting="desktopSound">
+    </div>
+    <div class="option">
       <label for="voice">Record Discord</label>
+      <p id="voice-note"></p>
       <input type="checkbox" role="switch" id="voice">
+    </div>
+    <div class="option" id="microphone-option">
+      <label for="microphone-device">Microphone</label>
+      <p></p>
+      <button id="microphone-device" class="pick" data-setting="microphoneDevice"></button>
     </div>
     </section>
   </div>

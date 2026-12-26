@@ -19,6 +19,7 @@ namespace BabaClips;
 internal static class Engine
 {
     private const int AudioKbps = 160;
+    private const string DesktopTrack = "Desktop";
     private const int RecordingStopTimeoutMs = 30_000;
     private const int ReplayStopTimeoutMs = 5_000;
 
@@ -70,10 +71,20 @@ internal static class Engine
 
         // ---- audio: track 1 is the full mix (what players and browsers use), then one per source ----
         var audio = CreateAudioSources(target, settings);
+        // The desktop's sound has the game and the voice chat in it already. In the mix as well, they'd be heard twice.
+        var desktop = audio.Find(a => a.Name == DesktopTrack);
         for (var i = 0; i < audio.Count; i++)
         {
-            audio[i].SetAudioTracks(1, i + 2);
+            if (desktop is null || audio[i] == desktop) audio[i].SetAudioTracks(1, i + 2);
+            else audio[i].SetAudioTracks(i + 2);
             Obs.SetOutputSource((uint)(i + 1), audio[i]);
+        }
+        var tracks = audio.Select((a, i) => a.Name ?? $"Track {i + 2}").ToList();
+        MicrophoneTrack? microphone = null;
+        if (settings.Microphone && !target.IsTest && OperatingSystem.IsWindows())
+        {
+            tracks.Add("Microphone"); // also while it isn't open, because a recording can't get a track later
+            microphone = new MicrophoneTrack(settings.MicrophoneDevice, settings.VoiceChat, (uint)tracks.Count, tracks.Count + 1);
         }
 
         // ---- encoders: shared, so a full recording plus the replay buffer still encodes only once ----
@@ -83,8 +94,8 @@ internal static class Engine
         var candidates = new Queue<string>(target.TestEncoder.Length > 0 ? [target.TestEncoder] : VideoEncoders.Order(available.Except(target.BrokenEncoders.Split(',')), _adapterName));
         var encoderId = candidates.Dequeue();
         var videoEncoder = VideoEncoders.Create(encoderId, kbps, _adapterName, _adapterIndex);
-        var audioEncoders = Enumerable.Range(0, audio.Count + 1)
-            .Select(i => AudioEncoder.CreateAac(i == 0 ? "Mix" : audio[i - 1].Name ?? $"Track {i + 1}", AudioKbps, mixerIdx: i))
+        var audioEncoders = Enumerable.Range(0, tracks.Count + 1)
+            .Select(i => AudioEncoder.CreateAac(i == 0 ? "Mix" : tracks[i - 1], AudioKbps, mixerIdx: i))
             .ToList();
 
         var folder = Path.Combine(settings.ResolveOutputFolder(), SafeName(target.DisplayName));
@@ -350,6 +361,7 @@ internal static class Engine
         if (target.IsTest) Send("test-stats", $"{stats.TotalOutputFrames} {stats.SkippedFrames} {stats.TotalComposedFrames} {stats.LaggedFrames}");
 
         replay?.Stop(waitForCompletion: true, ReplayStopTimeoutMs);
+        microphone?.Dispose();
         for (var i = 0; i <= audio.Count; i++)
             Obs.ClearOutputSource((uint)i);
         // Outputs hold encoder references, so release them before the encoders and sources.
@@ -493,18 +505,13 @@ internal static class Engine
 
         if (target.Kind == "window")
         {
-            // Per-process loopback: only the game's sound, not browsers or notifications.
+            // Per-process loopback: only that program's sound, not browsers or notifications.
             sources.Add(ApplicationAudioCapture.FromExecutable(target.Exe, "Game"));
             if (settings.VoiceApp.Length > 0)
                 sources.Add(ApplicationAudioCapture.FromExecutable(settings.VoiceApp, "Voice chat"));
         }
-        else
-        {
-            sources.Add(AudioOutputCapture.FromDefault("Desktop"));
-        }
-
-        if (settings.Microphone)
-            sources.Add(AudioInputCapture.FromDevice(settings.MicrophoneDevice, "Microphone"));
+        if (target.Kind != "window" || settings.DesktopSound)
+            sources.Add(AudioOutputCapture.FromDefault(DesktopTrack));
 
         return sources;
     }

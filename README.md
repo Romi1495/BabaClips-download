@@ -56,8 +56,8 @@ Switching never touches what you already recorded. If you switch during a record
 - Capture starts when a listed game comes to the foreground and stops when it closes. To add a game, switch to it once, then choose **Always capture ...** in the tray menu.
 - Tilde saves a clip or adds a bookmark, also while Shift or Ctrl is held. Ctrl+F9 starts or stops a full recording. The keys only do this while the captured game is in front, so they work normally in your other programs.
 - Once the clip is really on disk, a small popup shows at the top left of the game for 2 seconds and a short sound plays. If it couldn't be saved, the popup has a red cross and says why, and a lower sound plays. Each has a switch in **Settings**; turning one on shows or plays it once. Change the volume in Windows' volume mixer, under BabaClips.
-- The popup never takes focus, clicks go through it, and neither ends up in recordings of a game. A game in exclusive fullscreen covers the popup, so there the sound tells you. While you capture the desktop, the sound stays off because every sound on the PC is recorded then, and the popup is hidden from the recording.
-- Files go to `Videos\BabaClips\<game>`. Audio track 1 is the full mix; the tracks after it are the game, voice chat and microphone separately.
+- The popup never takes focus, clicks go through it, and neither ends up in recordings of a game. A game in exclusive fullscreen covers the popup, so there the sound tells you. While every sound on the PC is recorded, which is always so when you capture the desktop, the sound stays off. Capturing the desktop also hides the popup from the recording.
+- Files go to `Videos\BabaClips\<game>`. Audio track 1 is the full mix; the tracks after it are the game, voice chat and microphone separately. With **Record all sound on this PC**, the mix is everything Windows plays on its default sound device plus your microphone, and all that sound also has a track of its own, before the microphone's.
 
 ## Viewing and trimming
 
@@ -194,8 +194,9 @@ The same settings, and a few rarely needed ones, are in `%LOCALAPPDATA%\BabaClip
 | `Quality` | `standard` | `small`, `standard` and `high` follow the resolution and frame rate. `custom` uses `BitrateMbps` |
 | `BitrateMbps` | 20 | Only for `custom` |
 | `GpuIndex` | 0 | Which graphics card OBS runs on. 0 is the one with your main screen. In Settings if you have more than one |
-| `Microphone`, `MicrophoneDevice` | true, `default` | |
+| `Microphone`, `MicrophoneDevice` | true, `default` | `default` is the microphone Discord uses, or else the one Windows uses. In Settings you can choose another |
 | `VoiceApp` | `Discord.exe` | Empty to turn off |
+| `DesktopSound` | false | Every sound on the PC in recordings of a game, such as music and notifications. Only what plays on Windows' default sound device |
 | `RecordFullSessions` | false | true is full recordings with bookmarks, false is clips |
 | `FolderLimitGb` | half the free space, at most 500 | Set when BabaClips first starts. See below. At least 10. 0 removes the limit |
 | `KeepSessionsDays` | 0 | Also deletes full recordings older than this, unless you shared them. 0 turns it off |
@@ -253,7 +254,9 @@ Clips and full recordings share one video encoder: NVENC on NVIDIA cards, AMF on
 - **Clips stutter while the game is smooth:** the GPU is probably at 100%. Cap the game's frame rate a little below its maximum.
 - **Exclusive fullscreen games:** use borderless if the capture is black or frozen.
 - **The clip key does nothing:** look for `Listening for` and `key pressed` lines in **Open log**. Some games, such as League of Legends, switch off Windows hotkeys, so BabaClips also listens through raw keyboard input. That in turn doesn't reach it from games running as administrator, which BabaClips warns about. League of Legends as administrator blocks both. Either stop the game from running as administrator, under Properties > Compatibility of its program, or turn on **Run as administrator** in BabaClips' Settings. Use that switch and not the Compatibility box on `BabaClips.exe`: with the box, Windows asks for permission at every start, and doesn't start BabaClips when you sign in. `Not listening` lines say which program was in front instead of the game.
+- **Discord or the game goes silent when a game starts:** a Bluetooth headset does that when its microphone is opened. With **Microphone** on Automatic in Settings, BabaClips records the microphone Discord uses, and doesn't open a Bluetooth one that no other program uses. **Open log** says which it took.
 - **No voice chat track audio:** per-app audio looks for one of the app's windows, so Discord may not be picked up while it's closed to the tray. Not verified; open its window once if this happens.
+- **Discord or the game is missing with "Record all sound on this PC":** it plays on another sound device than Windows' default. Set it to the default one, or turn that switch off.
 - **"Some of BabaClips' own files are missing":** install it again with `BabaClips-Setup.exe`. Clips and settings stay. **Open log** lists the files. If they go missing again, look at what the virus scanner removed.
 - **Capture stopped with an error:** the clip window shows the reason at the top left. That game is skipped until you restart it. **Open log** shows why.
 - **Windowed games** are recorded on a canvas the size of the monitor, scaled to fit.

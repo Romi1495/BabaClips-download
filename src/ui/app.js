@@ -1170,8 +1170,23 @@ function paintSettings() {
     : admin.on ? 'Starts the next time BabaClips opens. To do that now, choose Quit in the tray menu and open it again.'
     : 'BabaClips has those rights right now, but won\'t the next time it opens normally. Turn this on to keep them.';
   $('clip-sound').checked = o.clipSound;
+  $('clip-sound-note').textContent = o.desktopSound
+    ? 'Silent in games while all sound on this PC is recorded, or it would be in your clips.'
+    : 'A lower one plays if it didn\'t work. Silent while you capture the desktop, so it isn\'t recorded.';
   $('microphone').checked = o.microphone;
+  const { all, name: heard, reason } = o.microphones, chosen = o.microphoneDevice;
+  $('microphone-option').hidden = !o.microphone;
+  choose('microphone-device', chosen, [['default', 'Automatic'], ...all.map(m => [m.id, m.name]),
+    ...(chosen === 'default' || all.some(m => m.id === chosen) ? [] : [[chosen, 'Not connected']])]);
+  $('microphone-option').querySelector('p').textContent = chosen !== 'default' ? 'If Discord or your game goes quiet while you play, choose Automatic.' : {
+    VoiceChat: `Discord is using ${heard}, so that's the one it records.`,
+    Default: `Now ${heard}, the default in Windows. In a Discord call, it records the one Discord uses.`,
+    Bluetooth: `${heard} is on a Bluetooth headset, so it's only recorded while another program uses it. Opening it could cut off your sound. To always record your voice, choose another microphone.`,
+    None: 'Windows doesn\'t see a microphone right now.',
+  }[reason];
+  $('desktop-sound').checked = o.desktopSound;
   $('voice').checked = !!o.voiceApp;
+  $('voice-note').textContent = !o.desktopSound ? '' : 'Discord is in your clips either way now, as part of all sound. This also keeps it on a track of its own, for video editors.';
   $('deadlock').checked = o.deadlockNames;
   const cut = Math.max(o.folder.lastIndexOf('\\'), o.folder.lastIndexOf('/')) + 1;
   $('folder').querySelector('span').textContent = o.folder.slice(0, cut);

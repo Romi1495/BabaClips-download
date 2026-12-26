@@ -824,6 +824,7 @@ internal sealed class Library
             s.ClipHotkey, s.RecordHotkey, s.ClipSeconds, s.RecordFullSessions, s.KeepSessionsDays, s.FolderLimitGb,
             storage = StorageView(s), move = _move, import = _import, missed = MissedView(),
             s.MaxHeight, s.Fps, s.Quality, s.BitrateMbps, s.Microphone, s.VoiceApp, s.DeadlockNames,
+            s.DesktopSound, s.MicrophoneDevice, microphones = MicrophonesView(s),
             games = s.Games.Select(g => new { exe = g, name = Uploader.ProgramName(g) }),
             screen = new { width, height },
             output = new { width = outWidth, height = outHeight, kbps = s.BitrateKbps(outWidth, outHeight) },
@@ -833,6 +834,12 @@ internal sealed class Library
             version = Updates.IsRelease ? Updates.Text(Updates.Current) : null,
             s.GpuIndex, cards = GraphicsCards.All.Select(c => new { index = c.Index, name = c.Name }),
         };
+    }
+
+    private static object MicrophonesView(Settings s)
+    {
+        var (_, name, reason) = Microphones.Choose(s.VoiceChat);
+        return new { all = Microphones.All().Select(m => new { id = m.Id, name = m.Name }), name, reason = reason.ToString() };
     }
 
     private static IEnumerable<object> Programs()
@@ -890,6 +897,8 @@ internal sealed class Library
                 case "gpuIndex": s.GpuIndex = Math.Clamp(p.Value.GetInt32(), 0, 15); break;
                 case "quality" when p.Value.GetString() is "small" or "standard" or "high" or "custom": s.Quality = p.Value.GetString()!; break;
                 case "microphone": s.Microphone = p.Value.GetBoolean(); break;
+                case "microphoneDevice" when p.Value.GetString() is { Length: > 0 and < 500 } id: s.MicrophoneDevice = id; break;
+                case "desktopSound": s.DesktopSound = p.Value.GetBoolean(); break;
                 case "deadlockNames": s.DeadlockNames = p.Value.GetBoolean(); break;
                 case "voiceApp": s.VoiceApp = p.Value.GetString()!.Trim(); break;
                 case "addGame" when p.Value.GetString() is { Length: > 4 } exe && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase):

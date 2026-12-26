@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace BabaClips;
 
@@ -29,10 +30,18 @@ public sealed class Settings
     public int GpuIndex { get; set; } = 0;
 
     public bool Microphone { get; set; } = true;
+
+    /// <summary>"default" for the one Discord or Windows uses, or the ID of another. See <see cref="MicrophoneTrack"/>.</summary>
     public string MicrophoneDevice { get; set; } = "default";
 
     /// <summary>Voice chat app to record on its own track. Empty to disable.</summary>
     public string VoiceApp { get; set; } = "Discord.exe";
+
+    /// <summary>The voice chat app, also when it isn't recorded.</summary>
+    [JsonIgnore] public string VoiceChat => VoiceApp.Length > 0 ? VoiceApp : "Discord.exe";
+
+    /// <summary>Put every sound the PC plays in the recording of a game, instead of only the game's and the voice chat's.</summary>
+    public bool DesktopSound { get; set; } = false;
 
     /// <summary>
     /// What a game leaves you with, one or the other. True records it from start to finish, and the clip key adds a
@@ -113,7 +122,7 @@ public sealed class Settings
 
     /// <summary>Everything the capture process reads. If this changes, a running capture has to restart to use it.</summary>
     public string CaptureFingerprint() => string.Join('|', RecordFullSessions, RecordFullSessions ? 0 : ClipSeconds, Fps, MaxHeight, Quality, BitrateMbps, GpuIndex,
-        Microphone, MicrophoneDevice, VoiceApp, OutputFolder);
+        Microphone, MicrophoneDevice, VoiceApp, DesktopSound, OutputFolder);
 
     public string ResolveOutputFolder()
     {

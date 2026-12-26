@@ -272,7 +272,7 @@ internal sealed class Popup
 
 /// <summary>
 /// The two sounds from sounds/. They play in the tray's process. Recordings take sound from the game's process
-/// and the voice chat's only, so these aren't in them.
+/// and the voice chat's only, so these aren't in them. The tray doesn't play them while every sound is recorded.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal static class Sounds

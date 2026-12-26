@@ -31,6 +31,7 @@ internal sealed class Tray
     private Process? _library, _test;
     private CaptureTarget? _restart; // set while the engine stops only to pick up new settings
     private string _engineFingerprint = ""; // the capture settings the running engine started with
+    private bool _hearsEverything;   // it records every sound of the PC, ours too
     private bool _bookmarks;         // it records everything, so the clip key adds bookmarks
     private bool _hotkeysPaused;     // while a new key is being chosen in the clip window
     private uint _gamePid, _skipPid;
@@ -247,6 +248,7 @@ internal sealed class Tray
         _gamePid = pid;
         _engineFingerprint = _settings.CaptureFingerprint();
         _bookmarks = _settings.RecordFullSessions;
+        _hearsEverything = target.Kind != "window" || _settings.DesktopSound;
         _engine = new EngineHost(target,
             (host, evt, data) => Post(() => OnEngineEvent(host, evt, data)),
             (host, code) => Post(() => OnEngineExit(host, code)));
@@ -580,14 +582,14 @@ internal sealed class Tray
     }
 
     /// <summary>
-    /// Says how the clip or bookmark went, once that's certain. Capturing the desktop records every sound the PC makes, so
-    /// there it stays quiet and the popup is hidden from the recording.
+    /// Says how the clip or bookmark went, once that's certain. It stays quiet while every sound the PC makes is
+    /// recorded. The popup is hidden from the recording while the desktop is captured.
     /// </summary>
     private void ClipDone(bool saved, string text, CaptureTarget target)
     {
         _clipAsked = false;
         var desktop = target.Kind != "window";
-        if (_settings.ClipSound && !desktop) Sounds.Play(saved);
+        if (_settings.ClipSound && !_hearsEverything) Sounds.Play(saved);
         var title = (_bookmarks ? "Bookmark" : "Clip", saved) switch
         {
             ("Clip", true) => "Clip saved", ("Clip", false) => "Clip not saved",
@@ -857,7 +859,7 @@ internal sealed class Tray
             else if (e.Data == "hotkeys-off") Post(() => PauseHotkeys(true));
             else if (e.Data.StartsWith("using ")) Post(() => _inUse = System.Text.Json.JsonSerializer.Deserialize<HashSet<string>>(e.Data["using ".Length..])!);
             else if (e.Data == "show-popup") Post(() => _popup.Show(true, _settings.RecordFullSessions ? "Bookmark added" : "Clip saved", "This is how it looks in a game", GetForegroundWindow(), _engine is { Target.Kind: not "window" }));
-            else if (e.Data == "play-sound") Post(() => { if (_engine is not { Target.Kind: not "window" }) Sounds.Play(true); });
+            else if (e.Data == "play-sound") Post(() => { if (_engine is null || !_hearsEverything) Sounds.Play(true); });
             else if (e.Data == "moving-on") Post(() => _moving = true);
             else if (e.Data == "moving-off") Post(() => { _moving = false; CleanUp(); });
             else if (e.Data.StartsWith("update ")) Post(() => Update(e.Data["update ".Length..]));
