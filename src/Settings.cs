@@ -61,7 +61,7 @@ public sealed class Settings
     public string ClipHotkey { get; set; } = "Tilde";
     public string RecordHotkey { get; set; } = "Ctrl+F9";
 
-    /// <summary>How you hear back after the clip key: a small card over the game, and a sound. Both also say when a clip failed.</summary>
+    /// <summary>How you hear back after the clip key: a small card over the game, and a sound. Both also say when a clip failed. The card also says when capture starts.</summary>
     public bool ClipPopup { get; set; } = true;
     public bool ClipSound { get; set; } = true;
 

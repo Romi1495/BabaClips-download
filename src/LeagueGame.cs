@@ -69,7 +69,7 @@ internal sealed class LeagueGame : IDisposable
             if (Text(player, "riotId") != me && Text(player, "summonerName") != me) continue;
             if (Text(player, "championName") is not { Length: > 0 } champion) break;
             _riotId = me;
-            Played = new(champion);
+            Played = new(champion, League: LeagueLogs.Current());
             break;
         }
         return true;

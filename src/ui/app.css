@@ -140,6 +140,27 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #no-hits p { margin: 0 0 .75rem }
 #no-hits button { color: var(--ink) }
 #shelf:has(#no-hits:not([hidden])) #list { display: none }
+/* Takes the place of the filters while more than one clip is selected, at the same height, so the list doesn't move. */
+#batch { display: flex; align-items: center; gap: .375rem; height: 3.25rem; margin: .75rem .75rem 0; padding: 0 .25rem 0 .75rem; border-radius: 9px; background: color-mix(in srgb, var(--next) 18%, var(--shelf)); box-shadow: inset 0 0 0 1px var(--next) }
+#batch p { flex: 1; min-width: 0; margin: 0; line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums }
+#batch b { display: block; font-weight: 600 }
+#batch small { font-size: .8125rem; font-weight: 600 }
+#batch button { height: 2.25rem; padding: 0 .75rem }
+#share-all { background: var(--next); color: var(--dark); font-weight: 600 }
+#share-all:hover:not(:disabled) { background: color-mix(in srgb, var(--next) 82%, white) }
+#share-all.linked { background: var(--on) }
+#share-all.linked:hover { background: color-mix(in srgb, var(--on) 82%, white) }
+#delete-all { background: var(--nord11); font-weight: 600 }
+#delete-all:hover:not(:disabled) { background: color-mix(in srgb, var(--nord11) 88%, black) } /* lighter would make the text hard to read */
+#batch :is(#share-all, #delete-all) { transition: background-color .12s, scale .12s }
+#batch :is(#share-all, #delete-all):hover:not(:disabled) { scale: 1.06 }
+#batch #unselect { display: grid; place-items: center; width: 1.75rem; padding: 0 }
+#batch svg { width: 1.125rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round }
+/* Several clips on their way. The bar behind the words is the clip that's uploading. */
+#sending { position: relative; display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: .5rem .5rem 0; padding: 0 .375rem 0 .75rem; border-radius: 6px; overflow: hidden; background: var(--panel); font-variant-numeric: tabular-nums }
+#sending i { position: absolute; inset: 0 auto 0 0; background: var(--edge); transition: width .2s }
+#sending span { position: relative; flex: 1; min-width: 0 }
+#sending button { position: relative; height: 1.75rem; padding: 0 .625rem; font-size: .8125rem }
 .badge { flex: none; display: grid; place-items: center; width: 1.875rem; height: 1.875rem; border-radius: 7px; background: var(--tone); color: var(--dark); font: 700 .8125rem/1 var(--text) }
 .badge svg { width: 1.25rem; height: 1.25rem }
 .badge.all { background: var(--edge); color: var(--ink) }
@@ -178,6 +199,10 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
   #kind { grid-row: 2 }
   #search > div { gap: .375rem }
   #search p { flex-wrap: wrap; gap: .25rem .375rem; height: auto }
+  #batch { display: grid; grid-template-columns: 1fr 1fr 1.75rem; gap: .25rem .375rem; align-content: center; height: 5.375rem }
+  #batch p { grid-column: 1 / 3 }
+  #batch #unselect { grid-area: 1 / 3 }
+  #batch #delete-all { grid-column: 2 / 4; margin-right: .25rem }
   .menu button { gap: .5rem }
 }
 @media (max-width: 900px) {
@@ -189,6 +214,8 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .clip { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: .75rem; width: 100%; height: auto; padding: .375rem; background: none; text-align: left; white-space: normal }
 .clip:hover:not(:disabled) { background: var(--panel) }
 .clip[aria-current=true], .clip[aria-current=true]:hover:not(:disabled) { background: var(--raised); box-shadow: inset 0 0 0 2px var(--game), var(--lift) }
+.clip.chosen, .clip.chosen:hover:not(:disabled) { background: color-mix(in srgb, var(--next) 24%, var(--shelf)) }
+.clip.chosen .still::after { content: ""; position: absolute; inset: 3px auto auto 3px; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--next) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232e3440' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4L18 8'/%3E%3C/svg%3E"); box-shadow: var(--lift) }
 .clip .still { position: relative; aspect-ratio: 16 / 9; border-radius: 3px; overflow: hidden; background: var(--edge) }
 .clip img { display: block; width: 100%; height: 100%; object-fit: cover }
 .clip .time { position: absolute; right: 3px; bottom: 3px; padding: 0 .25rem; border-radius: 2px; background: color-mix(in srgb, var(--nord0) 85%, transparent); font: .6875rem/1.4 var(--figures) }
@@ -345,6 +372,8 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #finish { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: .625rem .5rem }
 #file, #keepers { display: flex; align-items: center; gap: .5rem }
 #file { grid-column: 1; margin-left: -.625rem } /* their words line up with the edge, not their unseen boxes */
+#match { padding: 0 .5rem }
+#match img { display: block }
 #keepers { grid-column: 3; justify-content: flex-end }
 #share { flex: none; position: relative; min-width: 8.5rem; overflow: hidden; background: var(--next); color: var(--dark); font-weight: 600 }
 #share:hover:not(:disabled) { background: color-mix(in srgb, var(--next) 82%, white) }
@@ -410,6 +439,13 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
   #keepers { grid-column: 2 }
   #bookmarks { grid-area: 1 / 1 / auto / -1; justify-self: center } /* a row of its own, still in the middle */
 }
+@container (min-width: 34rem) and (max-width: 62rem) { /* four buttons on the left need the bookmarks out of the way sooner */
+  #finish:has(#match:not([hidden])):has(#unshare:not([hidden])) {
+    grid-template-columns: 1fr auto;
+    #keepers { grid-column: 2 }
+    #bookmarks { grid-area: 1 / 1 / auto / -1; justify-self: center }
+  }
+}
 @container (max-width: 42rem) { /* the title gets a row of its own */
   #heading { grid-template-columns: minmax(0, 1fr) auto }
   #name { grid-area: 1 / 1 / auto / -1 }
@@ -422,6 +458,7 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
   #name { grid-column: 1 }
   #reset { grid-area: 1 / 2 }
   #length { min-width: 5rem }
+  #file { flex-wrap: wrap }
   #keepers { grid-column: 1 / -1 }
   #keepers button { flex: 1; min-width: 0 }
   #bookmarks { width: 100% }
@@ -493,9 +530,11 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .option :is(label, b) { font-weight: 600 }
 .option p { grid-column: 1; margin: .125rem 0 0; color: var(--soft); font-size: .8125rem }
 .option p:empty { display: none }
-#options em { font-style: normal } /* only a colour: bold is for headings, an underline for what you can click */
-#options em.now { color: var(--now) }
-#options em.app { color: var(--app) }
+:is(#options, #confirm, #batch, #sending) em { font-style: normal } /* only a colour: bold is for headings, an underline for what you can click */
+:is(#options, #confirm, #batch, #sending) em.now { color: var(--now) }
+:is(#confirm, #sending) em.recordings { color: var(--session) }
+:is(#confirm, #sending) em.clips { color: var(--play) }
+:is(#options, #confirm) em.app { color: var(--app) }
 .option > :last-child { grid-column: 2; grid-row: 1 / span 2 }
 .option:not(:has(p:not(:empty))) label { grid-row: 1 / span 2 }
 /* Pointing at a label lights up its control too, because the browser counts that as pointing at both. */
@@ -551,7 +590,8 @@ input[role=switch]:checked::before { transform: translateX(1.25rem); background:
 #usage b { color: var(--ink); font-weight: 600 }
 dialog { max-width: 28rem; padding: 1.25rem 1.5rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 40px #0008 }
 dialog::backdrop { background: #1a1e26b3 }
-dialog h2 { margin: 0 0 .5rem; font: 1.25rem var(--figures) }
+dialog h2 { text-wrap: balance; margin: 0 0 .5rem; font: 1.25rem var(--figures) }
+#confirm em { white-space: nowrap } /* "2" stays with "recordings" */
 #confirm p { margin: 0 0 1.25rem; color: var(--soft); line-height: 1.5 }
 #choice { display: grid; grid-template-columns: 1fr auto; margin: 0 0 1.25rem; padding: .75rem .875rem; border-radius: 6px; background: var(--room) }
 #choice[hidden] { display: none }

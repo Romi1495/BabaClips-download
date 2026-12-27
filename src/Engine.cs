@@ -270,7 +270,7 @@ internal static class Engine
                     Send("clip-failed", $"The file is incomplete. Is {Drive(folder)} full?");
                     return;
                 }
-                Remember(path, league?.Played is { } played ? new Played(played.Character) : null);
+                Remember(path, league?.Played is { } played ? new Played(played.Character, League: played.League) : null);
                 Send("clip-saved", Native(path));
             }
             catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)

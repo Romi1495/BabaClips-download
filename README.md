@@ -56,6 +56,8 @@ Switching never touches what you already recorded. If you switch during a record
 - Capture starts when a listed game comes to the foreground and stops when it closes. To add a game, switch to it once, then choose **Always capture ...** in the tray menu.
 - Tilde saves a clip or adds a bookmark, also while Shift or Ctrl is held. Ctrl+F9 starts or stops a full recording. The keys only do this while the captured game is in front, so they work normally in your other programs.
 - Once the clip is really on disk, a small popup shows at the top left of the game for 2 seconds and a short sound plays. If it couldn't be saved, the popup has a red cross and says why, and a lower sound plays. Each has a switch in **Settings**; turning one on shows or plays it once. Change the volume in Windows' volume mixer, under BabaClips.
+- The same popup says **BabaClips is ready to clip** or **BabaClips is recording your session** once per game, when capture has really started and the game is in front. It makes no sound, and the popup's switch turns it off too.
+- Every popup slides in from the left and out again, unless animations are off in Windows' settings.
 - The popup never takes focus, clicks go through it, and neither ends up in recordings of a game. A game in exclusive fullscreen covers the popup, so there the sound tells you. While every sound on the PC is recorded, which is always so when you capture the desktop, the sound stays off. Capturing the desktop also hides the popup from the recording.
 - Files go to `Videos\BabaClips\<game>`. Audio track 1 is the full mix; the tracks after it are the game, voice chat and microphone separately. With **Record all sound on this PC**, the mix is everything Windows plays on its default sound device plus your microphone, and all that sound also has a track of its own, before the microphone's.
 
@@ -70,7 +72,8 @@ Left-click the tray icon. Point at the picture for play, the time, a timeline of
 | , and . | Back or forward one frame, and pause |
 | I, O | Start or end the trim here |
 | Up, Down | Previous or next clip |
-| Delete | Move to the Recycle Bin. For a shared clip it asks first, and can remove the link too |
+| Shift-click, Ctrl-click | In the list: select everything from the last clip you clicked, or add and take out one. Esc clears the selection |
+| Delete | Move to the Recycle Bin. With several clips selected it asks first. For a shared clip it asks first, and can remove the link too |
 | B | Next bookmark. With Shift, the previous one |
 | T | Trim around the bookmark you're at |
 | F, or double-click the picture | Fullscreen, and back. Esc also leaves |
@@ -94,6 +97,10 @@ Each clip has a small tag for its game; point at the tag for the full name. Each
 | Rainbow Six Siege | From the replays Siege saves after each round, once you've closed the game. Older clips get theirs too, as long as Siege still has the replay. The score covers the rounds you recorded |
 | Deadlock | From [deadlock-api.com](https://deadlock-api.com), a community site that knows most matches but not all. It's sent your public Steam ID; **Show your hero on Deadlock clips** in Settings turns that on or off, and it's off in a new install. Names show up some time after the match, and older clips get theirs too |
 | Others | Not available, so they show the time |
+
+League of Legends recordings, clips and trims also have a button with DeepLoL's icon under the video. It opens that match on [deeplol.gg](https://www.deeplol.gg) in your browser, a few minutes after the match has ended. BabaClips gets the match and your Riot ID from League's own logs, which League deletes after some days, so older clips may not have the button. DeepLoL doesn't have Arena, the Practice Tool and some other modes, so those have no button. To know, BabaClips asks DeepLoL once per match, when you open the recording, and sends only the match's number. If DeepLoL has never seen your account, the first press shows your profile; press again for the match. Custom games may not be there.
+
+Deadlock recordings, clips and trims have one with [Statlocker](https://statlocker.gg)'s icon, as soon as deadlock-api.com lists the match. So it needs **Show your hero on Deadlock clips** too. If a recording holds several matches, it opens the one at the point you're watching. Statlocker doesn't have every match.
 
 The names are kept in `%LOCALAPPDATA%\BabaClips\characters.json`. The files themselves aren't renamed.
 
@@ -129,6 +136,8 @@ MKV files and damaged files are left out, and BabaClips says how many.
 ## Sharing clips
 
 Use **Share** in the clip window, or right-click the tray icon and open **Share a clip**. Picking a new clip uploads it and copies its link; picking one that's already uploaded just copies the link. Uploads only start when you ask, so they never compete with a match for bandwidth.
+
+**Several at once.** With two or more clips selected, **Share** and **Delete** take the place of the filters above the list. **Share** says how much it will upload, leaves out anything over 10 minutes or already shared, and checks the space for shared clips first. The clips go up one after another, and the next one waits while a game is captured. You can close the window meanwhile. At the end all the links are on your clipboard, one per line. For clips that are all shared already, the button copies their links.
 
 One-time setup, after deploying `cloud/babaclips.yaml`:
 
@@ -218,7 +227,7 @@ The same settings, and a few rarely needed ones, are in `%LOCALAPPDATA%\BabaClip
 | `FolderLimitGb` | half the free space, at most 500 | Set when BabaClips first starts. See below. At least 10. 0 removes the limit |
 | `KeepSessionsDays` | 0 | Also deletes full recordings older than this, unless you shared them. 0 turns it off |
 | `ClipHotkey`, `RecordHotkey` | `Tilde`, `Ctrl+F9` | Examples: `F8`, `Ctrl+Alt+C`, `Shift+Insert`, `Num5` |
-| `ClipPopup`, `ClipSound` | true | What tells you a clip or bookmark was saved, or that it failed |
+| `ClipPopup`, `ClipSound` | true | What tells you a clip or bookmark was saved, or that it failed. The popup also says when capture starts |
 | `OutputFolder` | empty | Where clips are saved. Empty means `Videos\BabaClips` |
 | `DeadlockNames` | false | Look up your Deadlock hero and score on deadlock-api.com |
 | `ClipDomain` | `babaclips.com` | Used for new links |

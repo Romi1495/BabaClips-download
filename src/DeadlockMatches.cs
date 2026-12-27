@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -16,6 +17,9 @@ internal static partial class DeadlockMatches
     /// <summary>The site can take a while to list a match, so newer files are looked up again.</summary>
     private static readonly TimeSpan Settled = TimeSpan.FromDays(2);
 
+    /// <summary>Files that said who you played but not in which match, and were looked up again for that. Once is enough.</summary>
+    private static readonly ConcurrentDictionary<string, bool> Sought = new();
+
     private static string Site => Environment.GetEnvironmentVariable("BABACLIPS_TEST_DEADLOCK") ?? "https://api.deadlock-api.com";
     private static string HeroesPath => Path.Combine(Settings.DataFolder, "deadlock-heroes.json");
 
@@ -24,7 +28,16 @@ internal static partial class DeadlockMatches
         !file.IsTrim
         && (!known.TryGetValue(Characters.NameOf(file.Path), out var played)
             // A recent recording may hold a second match that isn't listed yet.
-            || (file.Made > DateTime.UtcNow - Settled && (played.Length == 0 || file.IsSession)));
+            || (file.Made > DateTime.UtcNow - Settled && (played.Length == 0 || file.IsSession))
+            // From before BabaClips kept the number of the match.
+            || (played.Any(p => p.Start is not null && p.Deadlock is null) && !Sought.ContainsKey(file.Path)));
+
+    /// <summary>The page of a match. Statlocker needs nothing but the number.</summary>
+    public static string PageOf(long match) => $"https://statlocker.gg/match/{match}";
+
+    /// <summary>The match that was on at a time in a recording, or else the nearest one: Deadlock stays open between matches.</summary>
+    public static long? At(Played[] played, DateTime time) => played.Where(p => p.Deadlock is not null)
+        .MinBy(p => p.Start > time ? p.Start - time : p.End < time ? time - p.End : TimeSpan.Zero)?.Deadlock;
 
     /// <summary>Looks up the files and saves what it finds. Returns whether anything changed.</summary>
     public static async Task<bool> LookUpAsync(IReadOnlyList<ClipFile> files, CancellationToken cancel)
@@ -39,7 +52,7 @@ internal static partial class DeadlockMatches
                 if (Number(m, "hero_id") is not { } hero || Number(m, "start_time") is not { } start || Number(m, "match_duration_s") is not { } length) continue;
                 var from = DateTimeOffset.FromUnixTimeSeconds(start).UtcDateTime;
                 matches.Add(((int)hero, new("", (int)(Number(m, "player_kills") ?? 0), (int)(Number(m, "player_deaths") ?? 0), (int)(Number(m, "player_assists") ?? 0),
-                    from, from.AddSeconds(length))));
+                    from, from.AddSeconds(length), Deadlock: Number(m, "match_id"))));
             }
 
         // The site may not know this account yet. Don't settle old clips as unknown because of that.
@@ -52,9 +65,12 @@ internal static partial class DeadlockMatches
         foreach (var file in files)
         {
             var chosen = file.Choose(named);
-            if (chosen.Length == 0 && file.Made > DateTime.UtcNow - Settled) continue; // not listed yet
-            var played = chosen.Select(m => file.ShowsEndOf(m) ? m : new Played(m.Character, Start: m.Start, End: m.End)).ToArray();
-            if (!known.TryGetValue(Characters.NameOf(file.Path), out var before) || !before.SequenceEqual(played)) found[file.Path] = played;
+            Sought[file.Path] = true;
+            var name = Characters.NameOf(file.Path);
+            // Not listed yet, or not anymore. Then what the file already says stays.
+            if (chosen.Length == 0 && (file.Made > DateTime.UtcNow - Settled || known.ContainsKey(name))) continue;
+            var played = chosen.Select(m => file.ShowsEndOf(m) ? m : new Played(m.Character, Start: m.Start, End: m.End, Deadlock: m.Deadlock)).ToArray();
+            if (!known.TryGetValue(name, out var before) || !before.SequenceEqual(played)) found[file.Path] = played;
         }
         Characters.Set(found);
         return found.Count > 0;

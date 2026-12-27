@@ -50,6 +50,7 @@ internal sealed class Library
     private volatile MedalPost[] _missed = []; // posts the last import couldn't download
     private int _choosing; // 1 while a window to choose a folder or file is open
     private int _lookingUp; // 1 while characters are being looked up
+    private readonly ConcurrentDictionary<string, bool> _matchSought = new(); // League clips whose log was looked for
     private string? _showing; // the clip in the player
     private NewVersion? _newVersion;
     private string? _lockedFolder; // the program's folder, if an update can't replace it
@@ -61,9 +62,17 @@ internal sealed class Library
     private CancellationTokenSource _stopPreparing = new(); // for the clip in the player
     private int _preparing; // copies being made for the player. They don't keep us open like _unfinished, but an update waits for them.
     private JsonElement? _status; // from the tray: what is being captured
+    private SharingProgress? _sharing; // null if no selection is being shared
+    private CancellationTokenSource _stopSharing = new();
+    private int _sharingAll; // 1 while it runs
 
     private sealed record ClipView(string Id, string Name, string Game, string Kind, DateTime Saved, long Bytes,
         double? Duration, int Width, int Height, string? Url, Played[] Played, bool Hevc, string? Title, double[] Bookmarks, double? Frame);
+
+    /// <param name="Left">The clips that still have to go, with the one that's uploading first.</param>
+    private sealed record SharingProgress(int Done, int Total, int Percent, bool Preparing, bool Waiting, string[] Left);
+
+    private bool Capturing() => (_status?.GetProperty("state").GetString() ?? "idle") != "idle";
 
     private Library()
     {
@@ -408,7 +417,7 @@ internal sealed class Library
                 ShowUpdate("waiting");
                 // Not while a game is captured, or while a trim, upload, move, import or conversion runs. The tray checks its own work.
                 for (; _updateFailed is null; await Task.Delay(2000, _quit.Token))
-                    if (Volatile.Read(ref _unfinished) == 1 && Volatile.Read(ref _preparing) == 0 && (_status?.GetProperty("state").GetString() ?? "idle") == "idle")
+                    if (Volatile.Read(ref _unfinished) == 1 && Volatile.Read(ref _preparing) == 0 && !Capturing())
                         TellTray("update " + from);
                 problem = _updateFailed;
             }
@@ -448,7 +457,7 @@ internal sealed class Library
             // Another site could point its own name at this machine, so only answer to ours.
             if (c.Request.UserHostName != $"localhost:{_port}") { await Reply(c, 403, "Forbidden"); return; }
 
-            if (path is "/" or "/app.js" or "/app.css" or "/app.ico")
+            if (path is "/" or "/app.js" or "/app.css" or "/app.ico" or "/deeplol.png" or "/statlocker.png")
             {
                 await Static(c, path == "/" ? "index.html" : path[1..]);
                 return;
@@ -477,7 +486,7 @@ internal sealed class Library
                     await (await JsonSerializer.DeserializeAsync<FeatureRequest>(c.Request.InputStream, Json))!.SendAsync(_quit.Token);
                     await ReplyJson(c, new { });
                     break;
-                case ("GET", ["status"]): await ReplyJson(c, new { status = _status }); break;
+                case ("GET", ["status"]): await ReplyJson(c, new { status = _status, sharing = _sharing }); break;
                 case ("POST", ["record"]): TellTray("record"); await ReplyJson(c, new { }); break;
                 case ("GET", ["cleanup"]): await ReplyJson(c, CleanUpPreview(c.Request.QueryString)); break;
                 case ("GET", ["settings"]): await ReplyJson(c, SettingsView(Settings.Load())); break;
@@ -525,8 +534,15 @@ internal sealed class Library
                     await ReplyJson(c, new { });
                     break;
                 case ("POST", ["upload", var id]): await StartUploadAsync(c, id, PathOf(id)); break;
+                case ("POST", ["share"]): await ShareAllAsync(c); break;
+                case ("POST", ["share", "stop"]): _stopSharing.Cancel(); await ReplyJson(c, new { }); break;
                 case ("POST", ["unshare", var id]): await UnshareAsync(c, PathOf(id)); break;
                 case ("POST", ["delete", var id]): await DeleteAsync(c, PathOf(id)); break;
+                case ("POST", ["match", var id]):
+                    OpenMatch(PathOf(id), (await JsonSerializer.DeserializeAsync<MatchRequest>(c.Request.InputStream, Json))?.Time ?? 0);
+                    await ReplyJson(c, new { });
+                    break;
+                case ("POST", ["match", var id, "exists"]): await ReplyJson(c, new { exists = await OnDeepLolAsync(PathOf(id)) }); break;
                 case ("POST", ["reveal", var id]):
                     if (OperatingSystem.IsWindows()) Process.Start("explorer.exe", $"/select,\"{PathOf(id)}\"")?.Dispose();
                     await ReplyJson(c, new { });
@@ -573,11 +589,25 @@ internal sealed class Library
             clips.Add(clip);
             if (info is null || Characters.Made(f.FullName) is not { } made) continue;
             var file = new ClipFile(f.FullName, info.Seconds, made);
-            if (!characters.ContainsKey(f.Name) || (clip.Game == DeadlockMatches.Game && DeadlockMatches.Wanted(file, characters))) unknown.Add((clip.Game, file));
+            if (!characters.TryGetValue(f.Name, out var played) || LacksMatch(clip.Game, file, played, characters) || (clip.Game == DeadlockMatches.Game && DeadlockMatches.Wanted(file, characters))) unknown.Add((clip.Game, file));
         }
         LookUpCharacters(unknown, settings.DeadlockNames);
         return clips.OrderByDescending(c => c.Saved).ToList();
     }
+
+    /// <summary>
+    /// A League clip that says who you played, but not in which match. Its log can be gone, so each file is
+    /// only looked for once, unless its match may still be on. Clips from Medal can have the time of the post.
+    /// A Deadlock trim gets the match from its original, once that has it.
+    /// </summary>
+    private bool LacksMatch(string game, ClipFile file, Played[] played, IReadOnlyDictionary<string, Played[]> known) =>
+        (game == LeagueLogs.Game && played is [{ League: null }] && !file.Path.Contains("(Medal)", StringComparison.Ordinal)
+            && (_matchSought.TryAdd(file.Path, true) || DateTime.UtcNow - file.To < TimeSpan.FromHours(1)))
+        || (game == DeadlockMatches.Game && MatchFromOriginal(file, known) is not null);
+
+    private static Played[]? MatchFromOriginal(ClipFile file, IReadOnlyDictionary<string, Played[]> known) =>
+        file.IsTrim && known.GetValueOrDefault(Characters.NameOf(file.Path)) is [{ Deadlock: null } now]
+        && Characters.OfOriginal(file.Path, known) is [{ Deadlock: not null } original] && original.Character == now.Character ? [original] : null;
 
     /// <summary>
     /// Finds who you played in files that don't say yet. It only runs when the window refreshes, so never
@@ -592,7 +622,7 @@ internal sealed class Library
             try
             {
                 List<ClipFile> Of(string game) => files.Where(f => f.Game == game).Select(f => f.File).ToList();
-                foreach (var find in new[] { () => LeagueLogs.Find(Of(LeagueLogs.Game)), () => SiegeReplays.Find(Of(SiegeReplays.Game)) })
+                foreach (var find in new[] { () => FindLeague(Of(LeagueLogs.Game)), () => SiegeReplays.Find(Of(SiegeReplays.Game)) })
                     try
                     {
                         var found = find();
@@ -604,8 +634,8 @@ internal sealed class Library
                 if (askDeadlock) changed |= await LookUpDeadlockAsync(Of(DeadlockMatches.Game).Where(f => !f.IsTrim).ToList());
 
                 var known = Characters.Load();
-                var trims = files.Where(f => f.File.IsTrim && !known.ContainsKey(Characters.NameOf(f.File.Path)))
-                    .Select(f => (f.File.Path, Played: Characters.OfOriginal(f.File.Path, known))).Where(t => t.Played is not null).ToDictionary(t => t.Path, t => t.Played!);
+                var trims = files.Where(f => f.File.IsTrim)
+                    .Select(f => (f.File.Path, Played: known.ContainsKey(Characters.NameOf(f.File.Path)) ? MatchFromOriginal(f.File, known) : Characters.OfOriginal(f.File.Path, known))).Where(t => t.Played is not null).ToDictionary(t => t.Path, t => t.Played!);
                 Characters.Set(trims);
                 changed |= trims.Count > 0;
             }
@@ -616,6 +646,60 @@ internal sealed class Library
                 if (changed) Broadcast(new { type = "clips" });
             }
         });
+    }
+
+    /// <summary>What a clip already says stays, because the logs have no score.</summary>
+    private static Dictionary<string, Played[]> FindLeague(List<ClipFile> files)
+    {
+        var found = LeagueLogs.Find(files);
+        if (found.Count == 0) return found;
+        var known = Characters.Load();
+        foreach (var (path, match) in found.ToArray())
+            if (known.TryGetValue(Characters.NameOf(path), out var now))
+            {
+                if (now is [{ League: null } only] && match[0].League is { } league) found[path] = [only with { League = league }];
+                else found.Remove(path);
+            }
+        return found;
+    }
+
+    /// <summary>
+    /// Opens the match on DeepLoL or Statlocker, in the browser.
+    /// </summary>
+    /// <param name="time">Where you are in the recording, in seconds. It can hold several Deadlock matches.</param>
+    private static void OpenMatch(string path, double time)
+    {
+        var all = Characters.Load();
+        var played = all.GetValueOrDefault(Characters.NameOf(path)) ?? [];
+        var page = played is [{ League: { } league }] ? LeaguePage(league, all)
+            : DeadlockMatches.At(played, (Characters.Made(path) ?? default).AddSeconds(time)) is { } number ? DeadlockMatches.PageOf(number)
+            : throw new InvalidOperationException("BabaClips doesn't know which match this is.");
+        if (OperatingSystem.IsWindows()) Process.Start(new ProcessStartInfo(page) { UseShellExecute = true })?.Dispose();
+        else Console.WriteLine(page);
+    }
+
+    /// <summary>
+    /// Asked when you open a League clip, once for each match. A match that may still be on, or only just ended,
+    /// isn't there yet, so a no only counts an hour later.
+    /// </summary>
+    private static async Task<bool?> OnDeepLolAsync(string path)
+    {
+        if (Characters.Load().GetValueOrDefault(Characters.NameOf(path)) is not [{ League: { } match }]) return false;
+        if (match.OnDeepLol is { } known) return known;
+        var there = await DeepLol.HasAsync(match);
+        if (there == true || (there == false && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromHours(1)))
+            Characters.Set(Characters.Load().Where(c => c.Value is [{ League: { } l }] && l.Game == match.Game && l.Platform == match.Platform)
+                .ToDictionary(c => c.Key, c => new[] { c.Value[0] with { League = c.Value[0].League! with { OnDeepLol = there } } }));
+        return there;
+    }
+
+    /// <summary>After a change of name, your newest clip on the same account has the name DeepLoL knows you by.</summary>
+    private static string LeaguePage(LeagueMatch match, Dictionary<string, Played[]> all)
+    {
+        var newest = all.Values.SelectMany(p => p).Select(p => p.League).OfType<LeagueMatch>()
+            .Where(m => m.Account != "" && m.Account == match.Account && m.Platform == match.Platform)
+            .MaxBy(m => long.TryParse(m.Game, out var n) ? n : 0) ?? match;
+        return match.PageOnDeepLol(newest.RiotId) ?? throw new InvalidOperationException("DeepLoL doesn't cover this League server.");
     }
 
     /// <summary>Asks at most every two minutes.</summary>
@@ -694,6 +778,8 @@ internal sealed class Library
     private sealed record TrimRequest(double Start, double End);
     private sealed record ImportRequest(string Folder, double? Longest, MedalKind[] Kinds, bool TakeOut);
     private sealed record UploadRequest(string? Title);
+    private sealed record MatchRequest(double Time);
+    private sealed record ShareRequest(string[] Ids);
 
     private async Task TrimAsync(HttpListenerContext c, string path)
     {
@@ -728,7 +814,7 @@ internal sealed class Library
             throw new InvalidOperationException("Connect first, in Settings under Sharing.");
         if (!string.IsNullOrEmpty(title)) Titles.Set(path, title);
         Interlocked.Increment(ref _unfinished);
-        _sending.AddOrUpdate(path, 1, (_, n) => n + 1);
+        Hold(path);
         TellInUse();
         await ReplyJson(c, new { });
 
@@ -737,24 +823,101 @@ internal sealed class Library
             await _uploads.WaitAsync(); // one at a time
             try
             {
-                var settings = Load();
-                var thumbnail = await ThumbnailOf(path);
-                var (clip, warning) = await new Uploader(AwsAccount.Load(), settings)
-                    .UploadAsync(path, thumbnail, title, p => Broadcast(new { type = "progress", id, percent = p }), _quit.Token,
-                        p => Broadcast(new { type = "progress", id, percent = p, preparing = true }));
-                UploadHistory.Set(path, clip);
-                Broadcast(new { type = "uploaded", id, url = clip.Url, warning });
+                var (url, warning) = await UploadAsync(path, title, _quit.Token, (percent, preparing) => Broadcast(new { type = "progress", id, percent, preparing }));
+                Broadcast(new { type = "uploaded", id, url, warning });
             }
             catch (Exception ex) { Broadcast(new { type = "failed", id, message = Uploader.Explain(ex) }); }
             finally
             {
                 _uploads.Release();
-                if (_sending.AddOrUpdate(path, 0, (_, n) => n - 1) <= 0) _sending.TryRemove(path, out _);
+                LetGo(path);
                 TellInUse();
                 Interlocked.Decrement(ref _unfinished);
             }
         });
     }
+
+    private async Task<(string Url, string? Warning)> UploadAsync(string path, string? title, CancellationToken cancel, Action<int, bool> progress)
+    {
+        var settings = Load();
+        var thumbnail = await ThumbnailOf(path);
+        var (clip, warning) = await new Uploader(AwsAccount.Load(), settings)
+            .UploadAsync(path, thumbnail, title, p => progress(p, false), cancel, p => progress(p, true));
+        UploadHistory.Set(path, clip);
+        return (clip.Url, warning);
+    }
+
+    private void Hold(string path) => _sending.AddOrUpdate(path, 1, (_, n) => n + 1);
+    private void LetGo(string path)
+    {
+        if (_sending.AddOrUpdate(path, 0, (_, n) => n - 1) <= 0) _sending.TryRemove(path, out _);
+    }
+
+    /// <summary>Shares several clips, one after another, also after the window closes. Between two clips it waits while a game is captured.</summary>
+    private async Task ShareAllAsync(HttpListenerContext c)
+    {
+        var ids = (await JsonSerializer.DeserializeAsync<ShareRequest>(c.Request.InputStream, Json))!.Ids;
+        if (!AwsAccount.Exists) throw new InvalidOperationException("Connect first, in Settings under Sharing.");
+        var clips = ids.Distinct().Select(id => (Id: id, Path: PathOf(id))).ToList();
+        if (Interlocked.Exchange(ref _sharingAll, 1) == 1) throw new InvalidOperationException("Other clips are still being shared. Try again when that's done.");
+        Interlocked.Increment(ref _unfinished);
+        var stop = _stopSharing = CancellationTokenSource.CreateLinkedTokenSource(_quit.Token);
+        foreach (var clip in clips) Hold(clip.Path);
+        TellInUse();
+        ShowSharing(new(0, clips.Count, 0, false, false, [.. clips.Select(clip => clip.Id)]));
+        await ReplyJson(c, new { });
+
+        _ = Task.Run(async () =>
+        {
+            var urls = new List<string>();
+            var titles = Titles.Load();
+            string? problem = null, warning = null;
+            var held = new Queue<(string Id, string Path)>(clips);
+            try
+            {
+                while (held.TryPeek(out var clip))
+                {
+                    var now = new SharingProgress(clips.Count - held.Count, clips.Count, 0, false, false, [.. held.Select(h => h.Id)]);
+                    ShowSharing(now);
+                    for (; Capturing(); await Task.Delay(2000, stop.Token))
+                        if (!_sharing!.Waiting) ShowSharing(now with { Waiting = true });
+                    await _uploads.WaitAsync(stop.Token); // for one you shared by itself
+                    try
+                    {
+                        // It may have got a link since you chose it.
+                        if (UploadHistory.Load().TryGetValue(clip.Path, out var known)) urls.Add(known.Url);
+                        else
+                        {
+                            var (url, full) = await UploadAsync(clip.Path, titles.GetValueOrDefault(Characters.NameOf(clip.Path)), stop.Token,
+                                (percent, preparing) => ShowSharing(now with { Percent = percent, Preparing = preparing }));
+                            urls.Add(url);
+                            warning = full ?? warning;
+                            Broadcast(new { type = "clips" });
+                        }
+                    }
+                    catch (Exception ex) when (!stop.IsCancellationRequested) { problem ??= Uploader.Explain(ex); } // the others may still work
+                    finally { _uploads.Release(); }
+                    held.Dequeue();
+                    LetGo(clip.Path);
+                    TellInUse();
+                }
+            }
+            catch (Exception) when (stop.IsCancellationRequested) { }
+            catch (Exception ex) { problem = Uploader.Explain(ex); }
+            finally
+            {
+                var stopped = stop.IsCancellationRequested;
+                foreach (var clip in held) LetGo(clip.Path);
+                TellInUse();
+                _sharing = null;
+                Volatile.Write(ref _sharingAll, 0);
+                Broadcast(new { type = "sharing", urls, total = clips.Count, problem, warning, stopped });
+                Interlocked.Decrement(ref _unfinished);
+            }
+        });
+    }
+
+    private void ShowSharing(SharingProgress sharing) => Broadcast(new { type = "sharing", sharing = _sharing = sharing });
 
     private async Task UnshareAsync(HttpListenerContext c, string path)
     {
@@ -1087,6 +1250,7 @@ internal sealed class Library
             ".html" => "text/html; charset=utf-8",
             ".js" => "text/javascript; charset=utf-8",
             ".css" => "text/css; charset=utf-8",
+            ".png" => "image/png",
             _ => "image/x-icon",
         };
         c.Response.Headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'";

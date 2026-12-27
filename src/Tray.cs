@@ -42,6 +42,7 @@ internal sealed class Tray
     private int _uploadPercent = -1; // -1 when idle
     private Settings _settings = new();
     private readonly Popup _popup = new();
+    private bool _announced; // the popup said that this game is being captured, so a restart doesn't say it again
     private bool _clipAsked; // the engine is saving a clip or bookmark and hasn't said how it went
 
     public Tray()
@@ -142,7 +143,11 @@ internal sealed class Tray
 
                 case WM_TIMER when w == GameExitTimer:
                     if (!ProcessAlive(_gamePid)) StopCapture();
-                    else FollowGame(ProcessInFront()); // in case Windows' notice came before the game was really in front
+                    else
+                    {
+                        FollowGame(ProcessInFront()); // in case Windows' notice came before the game was really in front
+                        Announce(GetForegroundWindow());
+                    }
                     return 0;
 
                 case WM_TIMER when w == SettingsTimer:
@@ -207,6 +212,7 @@ internal sealed class Tray
             if (hwnd == 0 || _quitting) return;
             GetWindowThreadProcessId(hwnd, out var pid);
             FollowGame(pid);
+            Announce(hwnd);
             if (pid == 0 || pid == Environment.ProcessId || ProcessExe(pid) is not { } exe) return;
 
             if (exe.ToLowerInvariant() is not ("explorer.exe" or "babaclips.exe")) // nor the clip window
@@ -238,12 +244,14 @@ internal sealed class Tray
     }
 
     /// <param name="front">The process in front, if Windows just told us. Asking it can still give the one before, or none.</param>
-    private void StartCapture(CaptureTarget target, uint pid, uint front = 0)
+    /// <param name="again">The same capture goes on with a new engine.</param>
+    private void StartCapture(CaptureTarget target, uint pid, uint front = 0, bool again = false)
     {
         if (_engine is not null || !TryLoadSettings()) return;
 
         CloseInput(_test); // a game matters more than a test
         _ready = _recording = false;
+        if (!again) _announced = false;
         _problem = null;
         _gamePid = pid;
         _engineFingerprint = _settings.CaptureFingerprint();
@@ -487,6 +495,7 @@ internal sealed class Tray
                 break;
         }
         UpdateIcon(NIM_MODIFY);
+        Announce(GetForegroundWindow());
     }
 
     private void OnEngineExit(EngineHost host, int code)
@@ -516,7 +525,7 @@ internal sealed class Tray
 
         var restart = crashed ? null : _restart;
         _restart = null;
-        if (restart is not null && _skipPid == 0) StartCapture(restart, _gamePid);
+        if (restart is not null && _skipPid == 0) StartCapture(restart, _gamePid, again: true);
         else
         {
             CleanUp();
@@ -595,8 +604,22 @@ internal sealed class Tray
             ("Clip", true) => "Clip saved", ("Clip", false) => "Clip not saved",
             (_, true) => "Bookmark added", _ => "No bookmark added",
         };
-        var shown = _settings.ClipPopup && _popup.Show(saved, title, text, GetForegroundWindow(), desktop);
+        var shown = _settings.ClipPopup && _popup.Show(!saved ? Mark.Failed : _bookmarks ? Mark.Done : Mark.Clip, title, text, GetForegroundWindow(), desktop,
+            holdMs: saved ? 2000 : 5000); // a failure has more to read
         if (!saved && !shown) Notify(title, text, warning: true); // never let a lost clip pass unnoticed
+    }
+
+    /// <summary>
+    /// Says once per game that capture works: only when the engine confirmed it, and with the game in front, so it's
+    /// neither wrong nor missed. No sound, because nothing was pressed.
+    /// </summary>
+    private void Announce(nint front)
+    {
+        if (_announced || !_keysActive || !_ready || (_bookmarks && !_recording) || _engine is not { StopRequested: false } engine) return;
+        _announced = true;
+        if (!_settings.ClipPopup) return;
+        _popup.Show(_bookmarks ? Mark.Recording : Mark.Clip, _bookmarks ? "BabaClips is recording your session" : "BabaClips is ready to clip", "",
+            front, engine.Target.Kind != "window", holdMs: 3000); // you didn't press anything, so it takes a moment to notice
     }
 
     private void ShowMenu()
@@ -858,7 +881,7 @@ internal sealed class Tray
             if (e.Data is null or "hotkeys-on") Post(() => PauseHotkeys(false));
             else if (e.Data == "hotkeys-off") Post(() => PauseHotkeys(true));
             else if (e.Data.StartsWith("using ")) Post(() => _inUse = System.Text.Json.JsonSerializer.Deserialize<HashSet<string>>(e.Data["using ".Length..])!);
-            else if (e.Data == "show-popup") Post(() => _popup.Show(true, _settings.RecordFullSessions ? "Bookmark added" : "Clip saved", "This is how it looks in a game", GetForegroundWindow(), _engine is { Target.Kind: not "window" }));
+            else if (e.Data == "show-popup") Post(() => _popup.Show(_settings.RecordFullSessions ? Mark.Done : Mark.Clip, _settings.RecordFullSessions ? "Bookmark added" : "Clip saved", "This is how it looks in a game", GetForegroundWindow(), _engine is { Target.Kind: not "window" }, holdMs: 2000));
             else if (e.Data == "play-sound") Post(() => { if (_engine is null || !_hearsEverything) Sounds.Play(true); });
             else if (e.Data == "moving-on") Post(() => _moving = true);
             else if (e.Data == "moving-off") Post(() => { _moving = false; CleanUp(); });

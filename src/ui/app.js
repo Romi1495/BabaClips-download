@@ -71,6 +71,7 @@ events.onmessage = e => {
     if (m.ready) { $('making').hidden = true; video.src = media('playable', clip.id); paintFilm(); }
     else sayMaking(m.problem ?? `Getting the picture ready, ${m.percent}%`);
   }
+  if (m.type === 'sharing') { paintSending(m.sharing); if (!m.sharing) sharedAll(m); }
   if (m.type === 'failed') { uploading.delete(m.id); paintActions(); fail(m.message, 'POST upload'); }
   if (m.type === 'uploaded') {
     uploading.delete(m.id);
@@ -103,6 +104,7 @@ async function refresh(select) {
     clip = wanted;
     if (clip && document.activeElement !== $('title')) $('title').value = titleOf(clip);
     paintActions();
+    if (clip && !onDeepLol.has(clip.id)) askDeepLol(clip); // its match may only just be known
   }
 }
 /** What you see until there's a clip. */
@@ -186,7 +188,7 @@ function paintShelf() {
     row.style.setProperty('--game', colorOf(c.game));
     row.setAttribute('aria-current', c.id === clip?.id && !inSettings());
     row.append(still, about);
-    row.onclick = () => open(c);
+    row.onclick = e => pick(c, e);
     list.append(row);
   }
   sift();
@@ -228,6 +230,7 @@ function open(next) {
   paintTrim();
   paintFilm();
   wake();
+  askDeepLol(clip);
 }
 
 // What players call them, for the small tag in the list. Other games show their whole name, cut off if it's long.
@@ -290,7 +293,7 @@ function kindBadge(kind) {
 const countWith = change => clips.filter(c => matches(c, { ...filter, ...change })).length;
 
 function paintFilters() {
-  $('filters').hidden = !clips.length;
+  $('filters').hidden = !clips.length || selecting();
   const games = new Set(clips.map(c => c.game)).size, { game, kind } = filter, n = countWith({});
   const shown = kind ? count(n, kind === 'session' ? 'recording' : 'clip') : `${n} in all`; // "Clips" is one of the types
   const paint = (id, badge, name, detail, title, tone) => {
@@ -416,9 +419,153 @@ function found(c) {
   });
 }
 
+// ---- several at once -------------------------------------------------------
+
+// Shift-click selects everything from the last clip you clicked, Ctrl-click adds or takes out one, as in Windows. One clip
+// is what the player shows, so a selection starts at two. It only holds clips you can see.
+const chosen = new Set(); // ids
+let anchor = null; // where the next Shift-click starts, or null for the clip in the player
+const selecting = () => chosen.size > 1;
+const picked = () => clips.filter(c => chosen.has(c.id));
+/** "2 recordings and 3 clips". `mark` is for text that goes through write(), which gives each its own colour. */
+const what = (list, mark = false) => {
+  const recordings = list.filter(c => c.kind === 'session').length, others = list.length - recordings;
+  const parts = [recordings && count(recordings, 'recording'), others && count(others, 'clip')];
+  return [parts[0] && mark ? inRecordings(parts[0]) : parts[0], parts[1] && mark ? inClips(parts[1]) : parts[1]].filter(Boolean).join(' and ');
+};
+const megabytes = list => list.reduce((sum, c) => sum + c.bytes, 0) / 1e6;
+
+function pick(c, e) {
+  const adds = e.ctrlKey || e.metaKey;
+  if (!e.shiftKey && !adds) { unselect(); open(c); return; }
+  if (inSettings()) leaveSettings();
+  const shown = visible().map(c => c.id), at = shown.indexOf(c.id);
+  if (!chosen.size && shown.includes(clip?.id)) chosen.add(clip.id);
+  if (e.shiftKey) {
+    const start = shown.indexOf(anchor ?? clip?.id), first = start < 0 ? at : start;
+    if (!adds) chosen.clear();
+    for (const id of shown.slice(Math.min(first, at), Math.max(first, at) + 1)) chosen.add(id);
+    anchor = shown[first];
+  } else {
+    if (!chosen.delete(c.id)) chosen.add(c.id);
+    anchor = c.id;
+  }
+  const [only] = chosen;
+  if (chosen.size === 1 && only !== clip?.id) open(clips.find(c => c.id === only));
+  paintBatch();
+}
+function unselect() {
+  anchor = null;
+  if (!chosen.size) return;
+  chosen.clear();
+  paintBatch();
+}
+function paintBatch() {
+  if (chosen.size < 2) { chosen.clear(); anchor = null; }
+  for (const row of $('list').querySelectorAll('.clip')) {
+    const on = chosen.has(row.dataset.id);
+    row.classList.toggle('chosen', on);
+    if (selecting()) row.setAttribute('aria-pressed', on); else row.removeAttribute('aria-pressed');
+  }
+  $('batch').hidden = !selecting();
+  $('filters').hidden = !clips.length || selecting();
+  if (!selecting()) return;
+  const all = picked(), able = all.filter(canShare), linked = !able.length && all.some(c => c.url), moving = all.some(onItsWay);
+  const [number, detail] = $('batch').querySelector('p').children;
+  write(number, `${now(all.length)} selected`);
+  write(detail, now(size(megabytes(all))));
+  $('batch').querySelector('p').title = what(all);
+  $('share-all').textContent = linked ? 'Copy links' : 'Share';
+  $('share-all').classList.toggle('linked', linked);
+  $('share-all').disabled = !linked && (!able.length || !!sending);
+  $('share-all').title = linked ? '' : sending ? 'Other clips are still being shared' : able.length ? '' : 'Trim these to 10 minutes or less to share them';
+  $('delete-all').disabled = moving;
+  $('delete-all').title = moving ? 'Some of these are being shared' : 'Delete';
+}
+
+const onItsWay = c => uploading.has(c.id) || !!sending?.left.includes(c.id);
+const canShare = c => !c.url && !onItsWay(c) && !!c.duration && c.duration <= LONGEST_SHARE;
+
+$('unselect').onclick = unselect;
+$('share-all').onclick = async () => {
+  const all = picked(), able = all.filter(canShare), links = all.filter(c => c.url);
+  if (!able.length) { copy('', links.map(c => c.url).join('\n'), `${count(links.length, 'link')} copied.`, 'Copy links'); return; }
+  if (!await ready()) return;
+  const need = megabytes(able), long = all.filter(c => c.duration > LONGEST_SHARE && !c.url);
+  $('share-all').disabled = true;
+  try {
+    const { used, limitGb } = await call('/sharing'), left = limitGb * 1e9 - used; // counted like the limit
+    if (limitGb && need * 1e6 > left) {
+      fail(`These take about ${size(need)}, and you have ${size(Math.max(0, left) / 1e6)} left for shared clips. Choose fewer, or remove links from old clips.`, 'GET sharing');
+      return;
+    }
+  } catch (e) { fail(e); return; }
+  finally { paintBatch(); }
+  const notes = [`${able.length === 1 ? 'It uploads' : 'They upload'} about ${now(size(need))}${able.length === 1 ? '' : ', one after another, and wait while you play'}.`,
+    long.length && `${what(long, true)} ${long.length === 1 ? 'is' : 'are'} over 10 minutes and won't be shared. Trim ${long.length === 1 ? 'it' : 'them'} first.`,
+    links.length && `${now(links.length)} already ${links.length === 1 ? 'has a link' : 'have links'}.`];
+  if (!await sure(`Share ${what(able, true)}?`, notes.filter(Boolean).join(' '), 'Share', false)) return;
+  try { await call('/share', { ids: able.map(c => c.id) }); }
+  catch (e) { fail(e); return; }
+  unselect();
+};
+$('delete-all').onclick = async () => {
+  const all = picked(), linked = all.filter(c => c.url).length;
+  const links = linked === all.length ? 'They are all shared.' : `${now(`${linked} of them`)} ${linked === 1 ? 'is' : 'are'} shared.`;
+  const answer = await sure(`Do you want to delete ${what(all, true)}?`, `This moves ${now(size(megabytes(all)))} to the Recycle Bin.${linked
+    ? ` ${links} If you keep the ${linked === 1 ? 'link' : 'links'}, people can still watch, but BabaClips can't remove ${linked === 1 ? 'it' : 'them'} anymore unless you put the ${linked === 1 ? 'file' : 'files'} back.` : ''}`,
+  linked ? 'Delete with links' : 'Delete', true, linked ? 'Keep the links' : '');
+  if (!answer || all.some(onItsWay)) return;
+  unselect();
+  if (all.some(c => c.id === clip?.id)) { // let go of the file first
+    const gone = new Set(all.map(c => c.id)), shown = visible(), at = shown.findIndex(c => c.id === clip.id);
+    open(shown.slice(at).find(c => !gone.has(c.id)) ?? shown.slice(0, at).findLast(c => !gone.has(c.id)) ?? null);
+  }
+  if (linked && answer !== 'other') say('Deleting');
+  const done = [];
+  let problem = null;
+  for (const c of all) {
+    try {
+      if (c.url && answer !== 'other') await call(`/unshare/${c.id}`, {});
+      await call(`/delete/${c.id}`, {});
+      done.push(c);
+    } catch (e) { problem = e; break; } // the next one would probably fail too
+  }
+  await refresh();
+  $('notice').hidden = true;
+  if (problem) fail(`${done.length ? `Only ${what(done)} went to the Recycle Bin.` : 'Nothing was deleted.'} ${problem.message}`, problem.task);
+  else say(`${what(done)} moved to the Recycle Bin${!linked ? '' : answer === 'other' ? '. The links still work' : ', and the links are removed'}.`);
+};
+
+// Clips on their way, below the list. The program does the work, so closing this window doesn't stop it.
+let sending = null;
+function paintSending(next) {
+  sending = next ?? null;
+  $('sending').hidden = !sending;
+  if (sending) {
+    const { done, total, percent, preparing, waiting } = sending;
+    $('sending').querySelector('i').style.width = `${percent}%`;
+    write($('sending').querySelector('span'), waiting ? `${inClips(count(total - done, 'clip'))} to share after your game`
+      : `${preparing ? 'Preparing' : 'Sharing'} ${now(`${done + 1} of ${total}`)}`);
+  }
+  paintActions();
+  if (selecting()) paintBatch();
+}
+$('sending').querySelector('button').onclick = () => call('/share/stop', {}).catch(e => fail(e));
+function sharedAll({ urls, total, problem, warning, stopped }) {
+  refresh();
+  const some = `Shared ${urls.length} of ${total}.`;
+  if (urls.length) copy('', urls.join('\n'), `${urls.length === total ? `Shared all ${total}.` : some} The ${urls.length === 1 ? 'link is' : 'links are'} on your clipboard.`, 'Copy links');
+  else if (stopped) say('Stopped. Nothing was shared.');
+  if (problem) fail(`${some} ${problem}`, 'POST share');
+  else if (warning) fail(warning, 'POST unshare');
+  if (inSettings()) loadSharing();
+}
+
 const searching = () => $('filters').classList.contains('searching');
 function openSearch() {
   if (!clips.length) return;
+  unselect(); // its bar is where the search goes
   document.querySelector('.menu:popover-open')?.hidePopover();
   $('filters').classList.add('searching');
   $('game').inert = $('kind').inert = true;
@@ -448,6 +595,8 @@ function sift() {
     el.hidden = !shown.has(el.dataset.id);
     if (!el.hidden && heading) heading.hidden = false;
   }
+  for (const id of chosen) if (!shown.has(id)) chosen.delete(id); // deleted or hidden, so you can't act on what you don't see
+  paintBatch();
   paintSearch();
 }
 
@@ -496,6 +645,7 @@ $('search').addEventListener('keydown', e => {
 addEventListener('keydown', e => {
   if (listening || asking()) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); }
+  else if (e.key === 'Escape' && selecting() && !isFull()) { e.stopPropagation(); unselect(); }
   else if (e.key === 'Escape' && searching() && !inSettings() && !$('search').contains(e.target)) closeSearch();
 }, true);
 
@@ -892,18 +1042,41 @@ new ResizeObserver(() => { if (video.offsetWidth) $('desk').style.setProperty('-
 
 // ---- actions ---------------------------------------------------------------
 
+/** Where the match of a clip can be opened, or null if it isn't known. A Deadlock recording can hold several, told apart by their times. */
+const matchSite = ({ id, played }) =>
+  played.length === 1 && played[0].league ? ((played[0].league.onDeepLol ?? onDeepLol.get(id)) ? 'DeepLoL' : null)
+    : played.some(p => p.deadlock) && (played.length === 1 || played.every(p => p.start)) ? 'Statlocker' : null;
+
+/** What DeepLoL said about League clips in this window. It doesn't have every mode, so there's no button until it says yes, or can't say. */
+const onDeepLol = new Map();
+async function askDeepLol({ id, played }) {
+  const league = played.length === 1 && played[0].league;
+  if (!league || typeof league.onDeepLol === 'boolean' || onDeepLol.get(id)) return;
+  try { onDeepLol.set(id, (await call(`/match/${id}/exists`, {})).exists ?? true); } catch { return; }
+  if (clip?.id === id) paintActions();
+}
+
 function paintActions() {
   if (!clip) return;
-  const busy = uploading.has(clip.id), percentDone = uploading.get(clip.id), cut = trimmed();
+  const turn = sending ? sending.left.indexOf(clip.id) : -1; // among several being shared, 0 is the one that's uploading
+  const busy = uploading.has(clip.id) || turn >= 0, cut = trimmed();
+  const percentDone = uploading.get(clip.id) ?? (turn === 0 ? sending.percent : 0), readying = preparing === clip.id || (turn === 0 && sending.preparing);
   const share = $('share'), linked = !!clip.url && !cut && !busy;
   share.classList.toggle('busy', busy);
   share.classList.toggle('linked', linked);
   share.querySelector('i').style.width = busy ? `${percentDone}%` : 0;
   const long = trimOut - trimIn > LONGEST_SHARE;
-  share.querySelector('span').textContent = busy ? `${preparing === clip.id ? 'Preparing' : 'Sharing'}${percentDone > 0 ? `, ${percentDone}%` : ''}` : linked ? 'Copy link' : long ? 'Trim to share' : cut ? 'Trim and share' : 'Share';
+  share.querySelector('span').textContent = turn > 0 || (turn === 0 && sending.waiting) ? 'Waiting to share' : busy ? `${readying ? 'Preparing' : 'Sharing'}${percentDone > 0 ? `, ${percentDone}%` : ''}` : linked ? 'Copy link' : long ? 'Trim to share' : cut ? 'Trim and share' : 'Share';
   share.disabled = busy || !clip.duration || (long && !linked);
   share.title = long && !linked ? 'Trim this to 10 minutes or less to share it' : '';
   $('save').disabled = !cut || !clip.duration;
+  const site = matchSite(clip), match = $('match');
+  match.hidden = !site;
+  if (site) {
+    match.firstElementChild.src = `/${site.toLowerCase()}.png`;
+    match.title = `Open ${clip.played.length > 1 ? 'the match at this point' : 'this match'} on ${site}, in your browser`;
+    match.setAttribute('aria-label', match.title);
+  }
   $('unshare').hidden = !clip.url || busy;
   $('title').title = linked ? 'A new title changes your list, not the page you shared' : '';
   $('delete').disabled = busy;
@@ -926,14 +1099,11 @@ $('save').onclick = async () => {
 $('share').onclick = async () => {
   if (clip.url && !trimmed()) { copy(clip.id, clip.url, 'Link copied.'); return; }
   let id = clip.id;
-  if (!connected) {
-    const why = 'Choose the key file (.csv) you were sent. You only do this once. BabaClips keeps its own encrypted copy, so you can delete the file afterward. Without a key file, everything except sharing still works.';
-    if (!await sure('Connect to share clips', why, 'Choose key file', false) || !await connect() || clip?.id !== id) return;
-  }
+  if (!connected && (!await ready() || clip?.id !== id)) return;
   const title = $('title').value, part = trimOut - trimIn, mb = clip.bytes / 1e6 * part / length();
   if (mb > BIG_SHARE) {
     const what = trimmed() ? 'this trim' : clip.kind === 'session' ? 'the whole recording' : 'the whole clip';
-    const why = `It's ${brief(part)} long and uploads about ${size(mb)}. For a smaller upload, trim it first.`;
+    const why = `It's ${now(brief(part))} long and uploads about ${now(size(mb))}. For a smaller upload, trim it first.`;
     if (!await sure(`Share ${what}?`, why, 'Share', false) || clip?.id !== id) return;
   }
   if (trimmed()) {
@@ -948,6 +1118,12 @@ $('share').onclick = async () => {
   try { await call(`/upload/${id}`, { title }); }
   catch (e) { uploading.delete(id); paintActions(); fail(e); }
 };
+/** Whether sharing works. Without a key it asks for one first. */
+async function ready() {
+  if (connected) return true;
+  const why = 'Choose the key file (.csv) you were sent. You only do this once. BabaClips keeps its own encrypted copy, so you can delete the file afterward. Without a key file, everything except sharing still works.';
+  return await sure('Connect to share clips', why, 'Choose key file', false) && await connect();
+}
 /** Windows asks for the key file, and BabaClips keeps the key if AWS accepts it. */
 async function connect() {
   const buttons = [$('share'), $('connect'), $('start-connect')];
@@ -981,6 +1157,7 @@ let pressing = false;
 addEventListener('pointerdown', () => { pressing = true; }, true);
 for (const over of ['pointerup', 'pointercancel']) addEventListener(over, () => { pressing = false; }, true);
 $('reveal').onclick = () => call(`/reveal/${clip.id}`, {}).catch(e => fail(e));
+$('match').onclick = () => call(`/match/${clip.id}`, { time: video.currentTime }).catch(e => fail(e));
 $('unshare').onclick = async () => {
   const target = clip;
   if (!await sure('Remove the link?', 'Links you already sent stop working within 5 minutes, and sharing again makes a new one. The clip stays on this PC.', 'Remove link')) return;
@@ -1023,15 +1200,15 @@ addEventListener('keydown', e => {
   const keys = {
     ' ': () => { if (!e.repeat) toggle(); },
     ',': stepFrame, '.': stepFrame, ArrowLeft: jump, ArrowRight: jump,
-    ArrowUp: () => shown[at - 1] && open(shown[at - 1]),
-    ArrowDown: () => shown[at + 1] && open(shown[at + 1]),
+    ArrowUp: () => { unselect(); if (shown[at - 1]) open(shown[at - 1]); },
+    ArrowDown: () => { unselect(); if (shown[at + 1]) open(shown[at + 1]); },
     m: () => { if (!e.repeat) { $('mute').click(); wake(); } },
     f: () => { if (!e.repeat) $('full').click(); },
     Escape: isFull() && leaveFull,
     b: () => stepMark(e.shiftKey ? -1 : 1), t: trimMark,
     i: () => $('set-in').click(), o: () => $('set-out').click(),
     Home: () => seek(trimIn), End: () => seek(trimOut - frame()),
-    Delete: () => { if (!e.repeat && !$('delete').disabled) $('delete').click(); },
+    Delete: () => { if (!e.repeat) $(selecting() ? 'delete-all' : 'delete').click(); }, // a disabled button ignores it
   };
   const act = keys[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!act) return;
@@ -1048,7 +1225,8 @@ addEventListener('pointerup', () => { if (document.activeElement?.matches('butto
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 addEventListener('click', e => {
   const button = e.target.closest?.('button');
-  if (button && !calm.matches) button.animate({ scale: [1, 1 - 4 / Math.max(button.offsetWidth, 40), 1] }, { duration: 160, easing: 'ease-out' });
+  const at = button && (parseFloat(getComputedStyle(button).scale) || 1); // some are bigger while you point at them
+  if (button && !calm.matches) button.animate({ scale: [at, at * (1 - 4 / Math.max(button.offsetWidth, 40)), at] }, { duration: 160, easing: 'ease-out' });
 }, true);
 
 let noticeTimer = 0;
@@ -1075,7 +1253,7 @@ function hideProblem() {
 }
 $('problem').querySelector('button').onclick = hideProblem;
 let copied = null, copiedTimer = 0; // the clip whose button says "Link copied" for a moment
-async function copy(id, url, done) {
+async function copy(id, url, done, action = 'Copy link') {
   const write = async text => {
     await navigator.clipboard.writeText(url);
     say(text);
@@ -1085,7 +1263,7 @@ async function copy(id, url, done) {
     copiedTimer = setTimeout(() => { copied = null; paintActions(); }, 2000);
   };
   try { await write(done); }
-  catch { say(url, 'Copy link', () => write('Link copied.').catch(() => {})); } // window wasn't in front
+  catch { say(action === 'Copy link' ? url : done.replace(/ The links? .*/, ''), action, () => write(action === 'Copy link' ? 'Link copied.' : 'Links copied.').catch(() => {})); } // window wasn't in front
 }
 const make = (tag, props) => Object.assign(document.createElement(tag), props);
 const two = n => String(n).padStart(2, '0');
@@ -1173,14 +1351,16 @@ const inSettings = () => !$('settings').hidden;
 const asking = () => !!document.querySelector('dialog[open]');
 let options = null, listening = null;
 
-// The notes in Settings have two quiet colours, for skimming: one for how things are on this PC right now, one for
+// The notes in Settings, the questions and the bar for a selection have two quiet colours, for skimming: one for how things are on this PC right now, one for
 // BabaClips' own name. `now` marks the first kind, with two characters that no text has. `write` finds the second itself.
-const now = text => `\uE000${text}\uE001`;
+// Numbers of recordings and clips have the colours those have in the list and its filters.
+const marks = { '\uE000': 'now', '\uE002': 'recordings', '\uE003': 'clips' };
+const now = text => `\uE000${text}\uE001`, inRecordings = text => `\uE002${text}\uE001`, inClips = text => `\uE003${text}\uE001`;
 function write(el, text) {
-  if (el.textContent === text.replace(/[\uE000\uE001]/g, '')) return; // or a screen reader hears it again
-  el.replaceChildren(...text.split(/(\uE000.*?\uE001|BabaClips)/).filter(Boolean).map(part =>
+  if (el.textContent === text.replace(/[\uE000-\uE003]/g, '')) return; // or a screen reader hears it again
+  el.replaceChildren(...text.split(/([\uE000\uE002\uE003].*?\uE001|BabaClips)/).filter(Boolean).map(part =>
     part === 'BabaClips' ? make('em', { className: 'app', textContent: part })
-      : part[0] === '\uE000' ? make('em', { className: 'now', textContent: part.slice(1, -1) }) : part));
+      : marks[part[0]] ? make('em', { className: marks[part[0]], textContent: part.slice(1, -1) }) : part));
 }
 
 // How much of the space for shared clips is used. Only AWS knows, so it's asked each time Settings opens.
@@ -1227,6 +1407,7 @@ $('tabs').onkeydown = e => {
 /** On the tab you were on, or the one with this setting. */
 async function showSettings(id) {
   try { options = await call('/settings'); } catch (e) { fail(e); return; }
+  unselect();
   video.pause();
   leaveFull();
   $('bench').hidden = $('empty').hidden = $('no-match').hidden = true;
@@ -1551,19 +1732,20 @@ $('request').querySelector('form').onsubmit = async e => {
 
 /** Saves a storage setting, but asks first if that would delete something straight away. */
 async function limitStorage(values, undo = () => {}) {
-  let now;
-  try { now = await call(`/cleanup?${new URLSearchParams(values)}`); }
+  let frees;
+  try { frees = await call(`/cleanup?${new URLSearchParams(values)}`); }
   catch (e) { fail(e); undo(); return; }
-  if (now.bytes) {
-    const what = [now.recordings && count(now.recordings, 'full recording'), now.clips && count(now.clips, 'unshared clip')].filter(Boolean).join(' and ');
-    if (!await sure(`Delete ${what} now?`, `This ${values.outputFolder ? 'folder would be over your size limit, so this' : 'setting'} deletes your oldest files right away and frees ${size(now.bytes / 1e6)}. They don't go to the Recycle Bin, so you can't get them back. Trims and shared clips stay.`, 'Delete and save')) { undo(); return; }
+  if (frees.bytes) {
+    const what = [frees.recordings && inRecordings(count(frees.recordings, 'full recording')), frees.clips && inClips(count(frees.clips, 'unshared clip'))].filter(Boolean).join(' and ');
+    if (!await sure(`Delete ${what} now?`, `This ${values.outputFolder ? 'folder would be over your size limit, so this' : 'setting'} deletes your oldest files right away and frees ${now(size(frees.bytes / 1e6))}. They don't go to the Recycle Bin, so you can't get them back. Trims and shared clips stay.`, 'Delete and save')) { undo(); return; }
   }
   await change(values);
 }
+let asked = 0; // questions so far, so each gets its own answer
 function sure(title, text, yes, danger = true, other = '') {
   const box = $('confirm');
-  box.children[0].textContent = title;
-  box.children[1].textContent = text;
+  write(box.children[0], title);
+  write(box.children[1], text);
   const button = box.querySelector('[value=yes]');
   button.textContent = yes;
   button.classList.toggle('danger', danger);
@@ -1571,7 +1753,12 @@ function sure(title, text, yes, danger = true, other = '') {
   box.querySelector('[value=other]').hidden = !other;
   box.returnValue = 'no'; // what Esc means
   box.showModal();
-  return new Promise(done => box.addEventListener('close', () => done(box.returnValue === 'yes' || (box.returnValue === 'other' && 'other')), { once: true }));
+  const mine = ++asked;
+  return new Promise(done => box.addEventListener('close', function closed() {
+    if (mine === asked && box.open) return; // the last question's, which can arrive after this one opens
+    box.removeEventListener('close', closed);
+    done(mine === asked && (box.returnValue === 'yes' || (box.returnValue === 'other' && 'other')));
+  }));
 }
 $('folder-limit').onchange = () => {
   const field = $('folder-limit'), undo = () => { field.value = options.folderLimitGb || ''; };
@@ -1694,6 +1881,6 @@ addEventListener('blur', stopListening);
 showTab(tabs[0]);
 addEventListener('keydown', e => { if (e.key === 'Escape' && inSettings() && !listening && !asking()) leaveSettings(); });
 
-call('/status').then(s => paintStatus(s.status), () => {});
+call('/status').then(s => { paintStatus(s.status); if (s.sharing) paintSending(s.sharing); }, () => {});
 await refresh();
 if (startAt === 'settings') showSettings();

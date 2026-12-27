@@ -4,9 +4,13 @@ using static BabaClips.Native;
 
 namespace BabaClips;
 
+/// <summary>What's on the dot at the cat's corner: a tick or a clapperboard on green, a cross on red, or a bookmark on purple.</summary>
+internal enum Mark { Done, Clip, Failed, Recording }
+
 /// <summary>
-/// The small card that says a clip was saved, or wasn't. It's an ordinary window on top of the game: nothing
-/// goes into the game, it can't take focus, and clicks go through it. It exists only while you can see it.
+/// The small card that says a clip was saved, or wasn't, and that capture has started. It's an ordinary window on
+/// top of the game: nothing goes into the game, it can't take focus, and clicks go through it. It exists only
+/// while you can see it.
 /// Lives on the tray's thread.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -14,26 +18,29 @@ internal sealed class Popup
 {
     private const string WindowClass = "BabaClipsPopup";
     private const nint Timer = 1;
-    private const int FadeMs = 140, FrameMs = 15;
+    private const int SlideMs = 200, FrameMs = 15;
 
-    // Nord, as in src/ui/app.css: --room, --edge, --ink, --soft, --on and --live.
-    private const uint Card = 0x2E3440, Edge = 0x4C566A, Ink = 0xECEFF4, Soft = 0xD8DEE9, Good = 0xA3BE8C, Bad = 0xBF616A;
+    // Nord, as in src/ui/app.css: --room, --edge, --ink, --soft, --on, --live and the bookmarks' purple.
+    private const uint Card = 0x2E3440, Edge = 0x4C566A, Ink = 0xECEFF4, Soft = 0xD8DEE9, Good = 0xA3BE8C, Bad = 0xBF616A, Purple = 0xB48EAD;
 
     private readonly WndProc _wndProc; // held in a field so the GC doesn't collect what Windows calls
     private bool _registered;
     private nint _hwnd, _dc, _bitmap, _oldBitmap;
     private SIZE _size;
+    private POINT _at;  // where it rests
+    private int _slide, _margin; // how far to the left of that it comes from, and how far that is from the monitor's edge
     private long _shownAt;
     private int _holdMs;
-    private bool _still; // Windows' animations are off, so it appears and goes without a fade
+    private bool _still; // Windows' animations are off, so it appears and goes without a slide
 
     public Popup() => _wndProc = OnMessage;
 
     /// <summary>
     /// Shows the card at the top left of the monitor that <paramref name="over"/> is on, in place of an earlier one.
+    /// Without <paramref name="text"/> it has one line.
     /// False if Windows wouldn't, or if it can't be kept out of a recording of the whole screen.
     /// </summary>
-    public bool Show(bool saved, string title, string text, nint over, bool hideFromCapture)
+    public bool Show(Mark mark, string title, string text, nint over, bool hideFromCapture, int holdMs)
     {
         Close();
         try
@@ -59,13 +66,14 @@ internal sealed class Popup
             // windows that hide from capture are something cheats do too, so don't do it over a game.
             if (hideFromCapture && !SetWindowDisplayAffinity(_hwnd, 0x11 /* exclude from capture */)) throw new Win32Exception();
 
-            Draw(saved, title, text, scale);
-            var margin = (int)(12 * scale);
-            var at = new POINT { X = info.rcMonitor.Left + margin, Y = info.rcMonitor.Top + margin };
+            Draw(mark, title, text, scale);
+            _margin = (int)(12 * scale);
+            _at = new POINT { X = info.rcMonitor.Left + _margin, Y = info.rcMonitor.Top + _margin };
+            _slide = (int)(48 * scale);
             _still = SystemParametersInfoW(0x1042 /* client area animation */, 0, out var animate, 0) && !animate;
-            _holdMs = saved ? 2000 : 5000; // a failure has more to read
+            _holdMs = holdMs;
             _shownAt = Environment.TickCount64;
-            Paint(at, _still ? (byte)255 : (byte)0);
+            if (!Paint(_still ? 1 : 0)) throw new Win32Exception();
 
             const uint noSize = 1, noMove = 2, noActivating = 0x10, show = 0x40;
             SetWindowPos(_hwnd, -1 /* topmost */, 0, 0, 0, 0, noSize | noMove | noActivating | show);
@@ -96,36 +104,42 @@ internal sealed class Popup
         if (msg != WM_TIMER || hwnd != _hwnd) return DefWindowProcW(hwnd, msg, w, l);
 
         var age = Environment.TickCount64 - _shownAt;
-        var left = FadeMs + _holdMs + FadeMs - age;
+        var left = SlideMs + _holdMs + SlideMs - age;
         if (_still || left <= 0) Close();
-        else if (age < FadeMs) Paint(null, (byte)(255 * age / FadeMs));
-        else if (left > FadeMs)
+        else if (age < SlideMs) Paint(age / (float)SlideMs);
+        else if (left > SlideMs)
         {
-            Paint(null, 255);
-            SetTimer(_hwnd, Timer, (uint)(left - FadeMs), 0); // sleep until it's time to go
+            Paint(1);
+            SetTimer(_hwnd, Timer, (uint)(left - SlideMs), 0); // sleep until it's time to go
         }
         else
         {
-            Paint(null, (byte)(255 * left / FadeMs));
+            Paint(left / (float)SlideMs);
             SetTimer(_hwnd, Timer, FrameMs, 0);
         }
         return 0;
     }
 
-    /// <summary>Hands Windows the finished picture. It stays in graphics memory, so nothing is redrawn while it's still.</summary>
-    private unsafe void Paint(POINT? at, byte opacity)
+    /// <summary>
+    /// Hands Windows the finished picture, which is only drawn once. It stays in graphics memory, so nothing happens while it's still.
+    /// </summary>
+    /// <param name="shown">From 0, still to the left and invisible, to 1, in its place.</param>
+    private unsafe bool Paint(float shown)
     {
-        var (position, from) = (at.GetValueOrDefault(), new POINT());
-        var size = _size;
-        var blend = new BLENDFUNCTION { Opacity = opacity, Format = 1 /* the pixels have their own transparency */ };
-        if (!UpdateLayeredWindow(_hwnd, 0, at is null ? null : &position, &size, _dc, &from, 0, &blend, 2 /* use blend */) && at is not null)
-            throw new Win32Exception();
+        var away = (1 - shown) * (1 - shown) * (1 - shown); // fast at the edge, and gentle where it stops
+        // What would stick out past the monitor is cut off, or it would show on one to the left.
+        var offset = (int)MathF.Round(_slide * away);
+        var hidden = Math.Max(offset - _margin, 0);
+        var (position, from) = (new POINT { X = _at.X - offset + hidden, Y = _at.Y }, new POINT { X = hidden });
+        var size = _size with { Width = _size.Width - hidden };
+        var blend = new BLENDFUNCTION { Opacity = (byte)(255 * (1 - away)), Format = 1 /* the pixels have their own transparency */ };
+        return UpdateLayeredWindow(_hwnd, 0, &position, &size, _dc, &from, 0, &blend, 2 /* use blend */);
     }
 
     // ---- the picture -----------------------------------------------------
 
     /// <summary>GDI draws the cat and the text on a solid card. The round shapes and the shadow are ours, as GDI has no smooth edges.</summary>
-    private unsafe void Draw(bool saved, string title, string text, float scale)
+    private unsafe void Draw(Mark mark, string title, string text, float scale)
     {
         int Px(float size) => (int)MathF.Round(size * scale);
         var icon = new[] { 40, 48, 64, 128 }.MinBy(size => MathF.Abs(size - 40 * scale)); // sizes in app.ico, as GDI scales photos badly
@@ -141,7 +155,7 @@ internal sealed class Popup
             RECT first = default, second = default;
             DrawTextW(_dc, title, -1, ref first, oneLine | plain | measure);
             SelectObject(_dc, regular);
-            DrawTextW(_dc, text, -1, ref second, oneLine | plain | measure);
+            if (text.Length > 0) DrawTextW(_dc, text, -1, ref second, oneLine | plain | measure);
 
             var words = Math.Clamp(Math.Max(first.Right, second.Right), Px(130), Px(340));
             var (width, height) = (pad + icon + gap + words + Px(18), pad + icon + pad);
@@ -169,12 +183,13 @@ internal sealed class Popup
             (area.Top, area.Bottom) = (area.Bottom, area.Bottom + second.Bottom);
             SelectObject(_dc, regular);
             SetTextColor(_dc, Swap(Soft));
-            DrawTextW(_dc, text, -1, ref area, oneLine | plain | dots);
+            if (text.Length > 0) DrawTextW(_dc, text, -1, ref area, oneLine | plain | dots);
             GdiFlush();
 
-            // Each shape is a distance to its edge, which gives smooth edges at any scale: a tick or a cross on
+            // Each shape is a distance to its edge, which gives smooth edges at any scale: the mark on
             // a dot at the cat's corner, then the card's outline, its round corners and the shadow.
-            var badge = 9.5f * scale;
+            var badge = (mark is Mark.Clip or Mark.Recording ? 11 : 9.5f) * scale; // these two have more detail
+            var (disc, sign) = mark switch { Mark.Failed => (Bad, Ink), Mark.Recording => (Purple, Card), _ => (Good, Card) };
             var (dotX, dotY) = (iconX + icon - 3 * scale, iconY + icon - 3 * scale);
             var (halfWidth, halfHeight, corner) = (width / 2f, height / 2f, 10 * scale);
             for (var y = 0; y < _size.Height; y++)
@@ -188,12 +203,17 @@ internal sealed class Popup
                     if (fromDot < 3 * scale)
                     {
                         colour = Mix(colour, Card, Cover(fromDot - 2 * scale)); // a gap, so it stands out from the fur
-                        colour = Mix(colour, saved ? Good : Bad, Cover(fromDot));
+                        colour = Mix(colour, disc, Cover(fromDot));
                         var (u, v) = (dx / scale, dy / scale);
-                        var mark = saved
-                            ? Math.Min(Line(u, v, -4f, .3f, -1.2f, 3.1f), Line(u, v, -1.2f, 3.1f, 4.2f, -2.9f))
-                            : Math.Min(Line(u, v, -3f, -3f, 3f, 3f), Line(u, v, 3f, -3f, -3f, 3f));
-                        colour = Mix(colour, saved ? Card : Ink, Cover((mark - 1f) * scale));
+                        var shape = mark switch
+                        {
+                            Mark.Done => Math.Min(Line(u, v, -4f, .3f, -1.2f, 3.1f), Line(u, v, -1.2f, 3.1f, 4.2f, -2.9f)) - 1,
+                            Mark.Clip => Clapperboard(u, v),
+                            Mark.Failed => Math.Min(Line(u, v, -3f, -3f, 3f, 3f), Line(u, v, 3f, -3f, -3f, 3f)) - 1,
+                            // A ribbon, with a notch cut out of its lower end.
+                            _ => Math.Max(Rounded(u, v - 1.1f, 3.8f, 7.1f, 1.2f), .765f * (v - 3 - .842f * MathF.Abs(u))),
+                        };
+                        colour = Mix(colour, sign, Cover(shape * scale));
                     }
 
                     var edge = Rounded(x + .5f - shadow - halfWidth, y + .5f - shadow - halfHeight, halfWidth, halfHeight, corner);
@@ -231,6 +251,17 @@ internal sealed class Popup
         var along = Math.Clamp(((x - fromX) * dx + (y - fromY) * dy) / (dx * dx + dy * dy), 0, 1);
         var (offX, offY) = (x - fromX - along * dx, y - fromY - along * dy);
         return MathF.Sqrt(offX * offX + offY * offY);
+    }
+
+    /// <summary>The slate, and above it the striped arm, which is hinged at the left and a little open.</summary>
+    private static float Clapperboard(float x, float y)
+    {
+        var slate = Rounded(x, y - 2.4f, 6, 3.6f, 1.1f);
+        var (sin, cos) = MathF.SinCos(-14 * MathF.PI / 180);
+        var (along, up) = ((x + 6) * cos + (y + 1.9f) * sin, (y + 1.9f) * cos - (x + 6) * sin);
+        var arm = Math.Max(MathF.Abs(along - 6) - 6, MathF.Abs(up + 1.5f) - 1.5f);
+        var stripe = MathF.Abs((along + .43f * (up + 3) + 4) % 4 - 2.85f) - .85f;
+        return Math.Min(slate, Math.Max(arm, -stripe));
     }
 
     private static uint Mix(uint from, uint to, float amount)

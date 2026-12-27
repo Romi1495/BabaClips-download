@@ -7,8 +7,10 @@ namespace BabaClips;
 /// <summary>One match, or one round of it in Siege, where you can switch characters. The score is only known once it's over.</summary>
 /// <param name="Start">When the match started, if one recording can hold several. Null means the whole file.</param>
 /// <param name="Match">Set if a match is split into rounds, so their scores can be added up.</param>
+/// <param name="League">Only for League of Legends, and only if its log still existed when BabaClips looked.</param>
+/// <param name="Deadlock">The number of a Deadlock match, for its page on Statlocker.</param>
 public sealed record Played(string Character, int? Kills = null, int? Deaths = null, int? Assists = null,
-    DateTime? Start = null, DateTime? End = null, string? Match = null);
+    DateTime? Start = null, DateTime? End = null, string? Match = null, LeagueMatch? League = null, long? Deadlock = null);
 
 /// <summary>A clip or recording to find the character for.</summary>
 /// <param name="Made">When a recording started or a clip was saved, in UTC.</param>
@@ -68,7 +70,7 @@ internal static partial class Characters
         if (!Load().TryGetValue(NameOf(original), out var matches)) return;
         if (IsSession(original) && Made(original) is { } made)
             matches = matches.Where(m => m.Start is null || (m.Start < made.AddSeconds(end) && m.End > made.AddSeconds(start))).ToArray();
-        if (matches.Length > 0) Set(trim, matches.Select(m => new Played(m.Character)).ToArray());
+        if (matches.Length > 0) Set(trim, matches.Select(m => new Played(m.Character, League: m.League, Deadlock: m.Deadlock)).ToArray());
     }
 
     /// <summary>For a trim that was made before its original had a name. Where it was cut isn't known anymore, so only if the original has a single character.</summary>
@@ -78,7 +80,7 @@ internal static partial class Characters
         if (MadeAt().Match(name) is not { Success: true } m || !name.Contains("(trim", StringComparison.Ordinal)) return null;
         var time = m.Groups[2].Value;
         if (!known.TryGetValue($"Clip {time}.mp4", out var played) && !known.TryGetValue($"Session {time}.mp4", out played)) return null;
-        return played.Select(p => p.Character).Distinct().ToArray() is [var only] ? [new(only)] : null;
+        return played.Select(p => p.Character).Distinct().ToArray() is [var only] ? [played is [var match] ? new(only, League: match.League, Deadlock: match.Deadlock) : new(only)] : null;
     }
 
     public static string NameOf(string path) => path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
