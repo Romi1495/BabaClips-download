@@ -9,7 +9,8 @@ internal static class Program
     //   BabaClips.exe library  the clip window. Exists only while it is open.
     //   BabaClips.exe update   the new version, putting itself in the old one's place. See Updates.
     //   BabaClips.exe test     tries the graphics cards, from the tray menu, and exits.
-    //   BabaClips.exe convert  makes an H.264 copy of an H.265 clip for the clip window, and exits.
+    //   BabaClips.exe convert  makes an H.264 copy of an H.265 clip for the clip window, the start of one in a
+    //                          combined clip, or a new mix of its sounds, and exits.
     //   BabaClips.exe administrator  turns running as administrator on or off, and exits. See Administrator.
     // When the game closes the engine exits, so idle cost is just the tray process and
     // every byte of GPU/driver memory is handed back to Windows.
@@ -24,8 +25,8 @@ internal static class Program
         if (args is ["test", var kind, var width, var height, ..])
             return GraphicsTest.Run(new CaptureTarget { Kind = kind, Width = int.Parse(width), Height = int.Parse(height) }, fromTray: args is [.., "tray"]);
 
-        if (args is ["convert", var make, var source, var made, var with])
-            return Converter.Run(make, source, made, hardware: with == "hardware");
+        if (args is ["convert", var make, var source, var made, var how])
+            return Converter.Run(make, source, made, how);
 
         if (args is ["library", ..])
             return Library.Run(showSettings: args is [_, "settings"]);

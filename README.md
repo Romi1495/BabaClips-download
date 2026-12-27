@@ -59,9 +59,13 @@ Switching never touches what you already recorded. If you switch during a record
 - The same popup says **BabaClips is ready to clip** or **BabaClips is recording your session** once per game, when capture has really started and the game is in front. It makes no sound, and the popup's switch turns it off too.
 - Every popup slides in from the left and out again, unless animations are off in Windows' settings.
 - The popup never takes focus, clicks go through it, and neither ends up in recordings of a game. A game in exclusive fullscreen covers the popup, so there the sound tells you. While every sound on the PC is recorded, which is always so when you capture the desktop, the sound stays off. Capturing the desktop also hides the popup from the recording.
-- Files go to `Videos\BabaClips\<game>`. Audio track 1 is the full mix; the tracks after it are the game, voice chat and microphone separately. With **Record all sound on this PC**, the mix is everything Windows plays on its default sound device plus your microphone, and all that sound also has a track of its own, before the microphone's.
+- Files go to `Videos\BabaClips\<game>`. Audio track 1 is the full mix; the tracks after it are the game, voice chat and microphone separately. Shared clips only have track 1, so nobody can take your microphone out of one. With **Record all sound on this PC**, the mix is everything Windows plays on its default sound device plus your microphone, and all that sound also has a track of its own, before the microphone's.
 
-## Viewing and trimming
+## Viewing, trimming and combining
+
+The box at the bottom of the list, or at the top right in the library, says what is being captured, with a button to record or stop. **Settings** is at the top of the list.
+
+**The clip list** is a grid of pictures beside the player: three columns in a wide window, two in a normal one, and one clip per row when the window gets narrow. **Library**, beside **Settings**, opens the same list over the whole window. The button in the corner of the list hides it and leaves a narrow strip to bring it back. Click a clip in the library to open it in the player, or press Esc to go back to the one you had open.
 
 Left-click the tray icon. Point at the picture for play, the time, a timeline of the whole recording, the volume and fullscreen. Drag the amber handles, or press I and O (**Start here** and **End here**) at the frames you want. **Save trim** makes a new clip and keeps the original; **Trim and share** also uploads it. Every recording opens with all of it selected. Sharing takes up to 10 minutes of video, and asks first when the upload is over 500 MB. Trims aren't re-encoded, so they take a moment and lose no quality.
 
@@ -73,6 +77,9 @@ Left-click the tray icon. Point at the picture for play, the time, a timeline of
 | I, O | Start or end the trim here |
 | Up, Down | Previous or next clip |
 | Shift-click, Ctrl-click | In the list: select everything from the last clip you clicked, or add and take out one. Esc clears the selection |
+| L | Hide or show the clip list |
+| G | Open or close the library. In it, the arrow keys, Home and End move between clips, Enter opens one, and Ctrl-click can select a single clip |
+| Side buttons of the mouse, or Alt with Left or Right | Back and forward between the clips you picked, the library and Settings, as on the web |
 | Delete | Move to the Recycle Bin. With several clips selected it asks first. For a shared clip it asks first, and can remove the link too |
 | B | Next bookmark. With Shift, the previous one |
 | T | Trim around the bookmark you're at |
@@ -83,11 +90,15 @@ Left-click the tray icon. Point at the picture for play, the time, a timeline of
 
 Full recordings show up here too, so you can cut clips from a whole session.
 
+**Combining clips.** Select two or more clips and press the orange **Combine**. Drag them into order, or click one and move it with the up and down arrows, then press **Combine**. You get one new clip, and the originals stay as they are. The clips are copied without losing quality, except the first moments of a trim, up to a second or so, which are encoded again so that the join is clean. Clips only fit together if they have the same picture size, picture settings and sound settings; the window leaves out the others and says why. H.265 clips can't be combined. The new clip keeps the characters and bookmarks, has the separate audio tracks that all of the clips have, and the storage limit never deletes it.
+
+**How loud each sound is.** Press **Sound** to set the game, Discord and your microphone apart, from silent to twice as loud, for this clip only. You hear it while you move the sliders. **Save copy** (or **Save trim**) makes a new clip with that sound and leaves the original as it is; **Save and share** also uploads it. If the clip was recorded with **Record all sound on this PC**, the game and Discord can't be told apart, so there is one slider for the PC and one for your microphone. The new clip holds only the finished sound, so its levels can't be changed again; go back to the original for that. A link you shared before keeps its old sound. Clips without separate tracks, such as those from Medal, don't have the button.
+
 Your bookmarks are the purple paws above the filmstrip. Click one to jump to it, or step through them with the arrows below the strip. **Trim around it** then selects the seconds before it, as many as `ClipSeconds` says, plus 5 after it, and zooms in so you can adjust the ends. **Undo trim** zooms back out. Trims keep the bookmarks inside them. Bookmarks are kept in `%LOCALAPPDATA%\BabaClips\bookmarks.json` by file name, so they stay with a recording when you move the clips folder, but not if you rename the file.
 
 Two buttons above the list filter it by game and by type of recording. With many games, open the first one and type part of a name.
 
-The magnifying glass next to them opens a search over those two buttons. It looks at titles, characters, games and dates as you type, and every word has to fit: `ahri december`, `siege yesterday`, `2023-06`. Filters that are on still count, so the field shows them, and a click on one takes it off. The up and down arrows go through the results, and Enter opens one and gives the keys back to the player.
+Next to them is the search. Where the list is narrower it's a magnifying glass, which opens over those two buttons. It looks at titles, characters, games and dates as you type, and every word has to fit: `ahri december`, `siege yesterday`, `2023-06`. Filters that are on still count. Where the field covers them it shows them, and a click on one takes it off. The up and down arrows go through the results, and Enter opens one and gives the keys back to the player.
 
 Each clip has a small tag for its game; point at the tag for the full name. Each clip is named after the character you played, and full recordings also show your kills, deaths and assists. Where that isn't known, you see the time instead.
 
@@ -106,7 +117,7 @@ The names are kept in `%LOCALAPPDATA%\BabaClips\characters.json`. The files them
 
 A clip can also have a title of its own. Type it in the title field under the video and press Enter. It shows first in the list, with the character after it, and it's the title of the page when you share the clip. After sharing, a new title only changes the list. Trims take over the title of the original. Titles are kept in `titles.json` in the same folder.
 
-The two lists above the clips narrow them down by game and by type: full recordings, clips as the clip key saved them, trimmed clips or shared clips. Shared means it has a link, so a trim you shared is under both trimmed and shared.
+The two lists above the clips narrow them down by game and by type: full recordings, clips as the clip key saved them, trimmed clips, combined clips or shared clips. Shared means it has a link, so a trim you shared is under both trimmed and shared.
 
 ## Importing clips from Medal
 
@@ -137,7 +148,7 @@ MKV files and damaged files are left out, and BabaClips says how many.
 
 Use **Share** in the clip window, or right-click the tray icon and open **Share a clip**. Picking a new clip uploads it and copies its link; picking one that's already uploaded just copies the link. Uploads only start when you ask, so they never compete with a match for bandwidth.
 
-**Several at once.** With two or more clips selected, **Share** and **Delete** take the place of the filters above the list. **Share** says how much it will upload, leaves out anything over 10 minutes or already shared, and checks the space for shared clips first. The clips go up one after another, and the next one waits while a game is captured. You can close the window meanwhile. At the end all the links are on your clipboard, one per line. For clips that are all shared already, the button copies their links.
+**Several at once.** With two or more clips selected, **Share**, **Combine** and **Delete** take the place of the filters above the list. **Share** says how much it will upload, leaves out anything over 10 minutes or already shared, and checks the space for shared clips first. The clips go up one after another, and the next one waits while a game is captured. You can close the window meanwhile. At the end all the links are on your clipboard, one per line. For clips that are all shared already, the button copies their links.
 
 One-time setup, after deploying `cloud/babaclips.yaml`:
 
@@ -167,7 +178,7 @@ It needs a token that may only write to the public repository. On GitHub, open *
 
 **Running as administrator.** It's off by default. The switch is in Settings under **App**, and the installer has a box for it. It makes a task in Windows' Task Scheduler that may start BabaClips with those rights, so Windows asks once and not at each start. Every normal start, also with Windows, goes through that task. The price: BabaClips and what it opens have full control of the PC, and because its folder is yours, any other program running under your account could change `BabaClips.exe` and get those rights too. In a folder you chose on another drive, other accounts on the PC often can as well. Drives you connected from another PC with a letter may not be visible to it either. So only turn it on if a game needs it.
 
-**Updates.** Each time the clip window opens, a published copy asks GitHub for the newest version. If there is one, a green button shows above **Settings**, and in Settings under **App**, where you can also press **Check for updates** yourself. It downloads the new version, compares it with the SHA-256 that GitHub has for it, and puts it beside the installed one. Once no game is being captured and nothing is being trimmed, shared, moved or imported, BabaClips closes, the two folders swap names, and it opens again. If the new version doesn't start, the old one comes back. `%LOCALAPPDATA%\BabaClips\update-error.log` says why. A copy you built yourself with `.\install` has no version number and never updates itself, so use `git pull` and `.\install` there. Nor can a copy in a folder that needs administrator rights, such as Program Files. It says so and links to the download.
+**Updates.** Each time the clip window opens, a published copy asks GitHub for the newest version. If there is one, a green button shows at the bottom of the list, and in Settings under **App**, where you can also press **Check for updates** yourself. It downloads the new version, compares it with the SHA-256 that GitHub has for it, and puts it beside the installed one. Once no game is being captured and nothing is being trimmed, shared, moved or imported, BabaClips closes, the two folders swap names, and it opens again. If the new version doesn't start, the old one comes back. `%LOCALAPPDATA%\BabaClips\update-error.log` says why. A copy you built yourself with `.\install` has no version number and never updates itself, so use `git pull` and `.\install` there. Nor can a copy in a folder that needs administrator rights, such as Program Files. It says so and links to the download.
 
 ## Feature requests
 
@@ -255,7 +266,7 @@ When the clips folder grows past `FolderLimitGb`, BabaClips makes room by deleti
 1. The oldest full recordings.
 2. The oldest clips you never shared, if that wasn't enough.
 
-It never deletes trims, shared files, files you've renamed, clips imported from Medal, the newest recording, clips from the last 24 hours, or whatever is open in the clip window. If the list of shared clips can't be read, it deletes nothing. Deleted files don't go to the Recycle Bin, since they'd still take up the space. Each one is noted in `%LOCALAPPDATA%\BabaClips\deleted.log`.
+It never deletes trims, combined clips, shared files, files you've renamed, clips imported from Medal, the newest recording, clips from the last 24 hours, or whatever is open in the clip window. If the list of shared clips can't be read, it deletes nothing. Deleted files don't go to the Recycle Bin, since they'd still take up the space. Each one is noted in `%LOCALAPPDATA%\BabaClips\deleted.log`.
 
 It checks when BabaClips starts, when a clip or recording is saved, when a game closes, when you change the limit, and every 5 minutes during a recording.
 
@@ -301,7 +312,11 @@ On a real PC (RTX 5080), League of Legends has been captured with NVENC and Wind
 
 Sharing to real AWS works from that PC too. Trims were compared frame by frame with ffmpeg's decode of the original and matched exactly.
 
-**Not tested yet:** games on AMD graphics cards, anything on Intel ones, and laptops with two (only the choice between them, with stand-ins), the clip window's own title bar on a real PC, link previews in chat apps, other games, and long-term anti-cheat behaviour.
+New sound levels were compared sample by sample with what the sliders should give, in Chromium and in the saved clips. The Windows build made the same file under Wine as on Linux.
+
+Combined clips were compared frame by frame with the clips they're made of, and played in Chromium and Firefox, all with x264 recordings on Linux.
+
+**Not tested yet:** combining clips recorded with NVENC, AMF or Quick Sync,  games on AMD graphics cards, anything on Intel ones, and laptops with two (only the choice between them, with stand-ins), the clip window's own title bar on a real PC, link previews in chat apps, other games, and long-term anti-cheat behaviour.
 
 ## Licence
 

@@ -18,7 +18,7 @@ namespace BabaClips;
 /// </summary>
 internal static class Engine
 {
-    private const int AudioKbps = 160;
+    internal const int AudioKbps = 160;
     private const string DesktopTrack = "Desktop";
     private const int RecordingStopTimeoutMs = 30_000;
     private const int ReplayStopTimeoutMs = 5_000;

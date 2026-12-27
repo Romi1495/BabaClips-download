@@ -23,6 +23,14 @@ internal static class Bookmarks
         if (inside.Length > 0) Change(all => all[Characters.NameOf(trim)] = inside);
     }
 
+    /// <param name="begins">When each clip starts in the combined one, in seconds.</param>
+    public static void CopyToCombined(IReadOnlyList<string> clips, string combined, double[] begins)
+    {
+        var all = Load();
+        var marks = clips.Zip(begins).SelectMany(c => (all.GetValueOrDefault(Characters.NameOf(c.First)) ?? []).Select(m => Math.Round(c.Second + m, 2))).ToArray();
+        if (marks.Length > 0) Change(all => all[Characters.NameOf(combined)] = marks);
+    }
+
     /// <summary>For files that are gone for good. One in the Recycle Bin keeps its bookmarks, because you may put it back.</summary>
     public static void Remove(IReadOnlyCollection<string> paths)
     {

@@ -73,6 +73,18 @@ internal static partial class Characters
         if (matches.Length > 0) Set(trim, matches.Select(m => new Played(m.Character, League: m.League, Deadlock: m.Deadlock)).ToArray());
     }
 
+    /// <summary>A combined clip shows everyone from the clips in it, without scores, because it isn't one match.</summary>
+    public static void CopyToCombined(IEnumerable<string> clips, string combined)
+    {
+        var all = Load();
+        var played = clips.SelectMany(c => all.GetValueOrDefault(NameOf(c)) ?? []).Select(m => new Played(m.Character, League: m.League, Deadlock: m.Deadlock))
+            .DistinctBy(m => (m.Character, m.League?.Platform, m.League?.Game, m.Deadlock)).ToArray();
+        if (played.Length > 0) Set(combined, played);
+    }
+
+    /// <summary>Also true for a trim of one. The time in its name is when it was combined, so it says nothing about the match.</summary>
+    public static bool IsCombined(string path) => NameOf(path).Contains("(combined", StringComparison.Ordinal);
+
     /// <summary>For a trim that was made before its original had a name. Where it was cut isn't known anymore, so only if the original has a single character.</summary>
     public static Played[]? OfOriginal(string trim, IReadOnlyDictionary<string, Played[]> known)
     {

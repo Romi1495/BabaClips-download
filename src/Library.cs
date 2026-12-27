@@ -65,9 +65,12 @@ internal sealed class Library
     private SharingProgress? _sharing; // null if no selection is being shared
     private CancellationTokenSource _stopSharing = new();
     private int _sharingAll; // 1 while it runs
+    private int _combining; // 1 while clips are being combined
+    private CancellationTokenSource _stopCombining = new();
 
     private sealed record ClipView(string Id, string Name, string Game, string Kind, DateTime Saved, long Bytes,
-        double? Duration, int Width, int Height, string? Url, Played[] Played, bool Hevc, string? Title, double[] Bookmarks, double? Frame);
+        double? Duration, int Width, int Height, string? Url, Played[] Played, bool Hevc, string? Title, double[] Bookmarks, double? Frame,
+        string[] Sounds);
 
     /// <param name="Left">The clips that still have to go, with the one that's uploading first.</param>
     private sealed record SharingProgress(int Done, int Total, int Percent, bool Preparing, bool Waiting, string[] Left);
@@ -527,12 +530,16 @@ internal sealed class Library
                     break;
                 case ("GET", ["playable", var id]): await VideoAsync(c, Playable.Find(PathOf(id)) ?? throw new FileNotFoundException("That copy isn't there anymore.")); break;
                 case ("POST", ["playable", var id]): await ReplyJson(c, new { ready = Prepare(id, PathOf(id)) }); break;
+                case ("GET", ["sound", var id, var name]): await SoundAsync(c, PathOf(id), Uri.UnescapeDataString(name)); break;
                 case ("GET", ["thumbnail", var id]): await ThumbnailAsync(c, PathOf(id)); break;
                 case ("POST", ["trim", var id]): await TrimAsync(c, PathOf(id)); break;
                 case ("POST", ["title", var id]):
                     Titles.Set(PathOf(id), (await JsonSerializer.DeserializeAsync<UploadRequest>(c.Request.InputStream, Json))?.Title ?? "");
                     await ReplyJson(c, new { });
                     break;
+                case ("POST", ["combine"]): await CombineAsync(c); break;
+                case ("POST", ["combine", "check"]): await CheckCombineAsync(c); break;
+                case ("POST", ["combine", "stop"]): _stopCombining.Cancel(); await ReplyJson(c, new { }); break;
                 case ("POST", ["upload", var id]): await StartUploadAsync(c, id, PathOf(id)); break;
                 case ("POST", ["share"]): await ShareAllAsync(c); break;
                 case ("POST", ["share", "stop"]): _stopSharing.Cancel(); await ReplyJson(c, new { }); break;
@@ -587,7 +594,7 @@ internal sealed class Library
 
             var clip = View(f, info, links.GetValueOrDefault(f.FullName)?.Url, characters, titles, bookmarks);
             clips.Add(clip);
-            if (info is null || Characters.Made(f.FullName) is not { } made) continue;
+            if (info is null || Characters.IsCombined(f.FullName) || Characters.Made(f.FullName) is not { } made) continue;
             var file = new ClipFile(f.FullName, info.Seconds, made);
             if (!characters.TryGetValue(f.Name, out var played) || LacksMatch(clip.Game, file, played, characters) || (clip.Game == DeadlockMatches.Game && DeadlockMatches.Wanted(file, characters))) unknown.Add((clip.Game, file));
         }
@@ -737,10 +744,10 @@ internal sealed class Library
         _paths[id] = f.FullName;
         var name = Path.GetFileNameWithoutExtension(f.Name);
         return new ClipView(id, name, Uploader.GameName(f.FullName),
-            name.StartsWith("Session ") ? "session" : name.Contains("(trim") ? "trim" : "clip",
+            name.StartsWith("Session ") ? "session" : name.Contains("(trim") ? "trim" : Characters.IsCombined(name) ? "combined" : "clip",
             f.LastWriteTimeUtc, f.Length, info?.Seconds, info?.Width ?? 1920, info?.Height ?? 1080, url,
             characters.GetValueOrDefault(f.Name) ?? [], info?.Hevc ?? false, titles.GetValueOrDefault(f.Name),
-            bookmarks.GetValueOrDefault(f.Name)?.Order().ToArray() ?? [], info?.Frame);
+            bookmarks.GetValueOrDefault(f.Name)?.Order().ToArray() ?? [], info?.Frame, info?.Sounds ?? []);
     }
 
     /// <summary>Remembers which clip is in the player, and stops preparing the one before it.</summary>
@@ -748,6 +755,7 @@ internal sealed class Library
     {
         if (Interlocked.Exchange(ref _showing, path) == path) return;
         Interlocked.Exchange(ref _stopPreparing, new()).Cancel();
+        Sound.Forget();
         TellInUse();
     }
 
@@ -775,7 +783,8 @@ internal sealed class Library
 
     // ---- actions ---------------------------------------------------------
 
-    private sealed record TrimRequest(double Start, double End);
+    /// <param name="Levels">For a new mix: each sound by its name, and how loud, with 1 for as it was.</param>
+    private sealed record TrimRequest(double Start, double End, Dictionary<string, double>? Levels = null);
     private sealed record ImportRequest(string Folder, double? Longest, MedalKind[] Kinds, bool TakeOut);
     private sealed record UploadRequest(string? Title);
     private sealed record MatchRequest(double Time);
@@ -798,13 +807,65 @@ internal sealed class Library
         Interlocked.Increment(ref _unfinished);
         try
         {
-            await Mp4Cutter.CutAsync(path, target, request.Start, request.End, CancellationToken.None);
+            Mp4Cutter.MakeSound? mix = null;
+            if (request.Levels is { } wanted)
+            {
+                var levels = Sound.LevelsFor(path, wanted);
+                mix = (start, end) => Playable.MixAsync(path, Sound.Describe(start, end, levels), percent => Broadcast(new { type = "mixing", percent }), CancellationToken.None);
+            }
+            await Mp4Cutter.CutAsync(path, target, request.Start, request.End, CancellationToken.None, mix);
             Characters.CopyToTrim(path, target, request.Start, request.End);
             Titles.CopyToTrim(path, target);
             Bookmarks.CopyToTrim(path, target, request.Start, request.End);
         }
         finally { Interlocked.Decrement(ref _unfinished); }
         await ReplyJson(c, View(new FileInfo(target), Mp4.Read(target), null, Characters.Load(), Titles.Load(), Bookmarks.Load()));
+    }
+
+    // ---- several clips in one ----------------------------------------------
+
+    /// <summary>Which of these fit together, before you press Combine.</summary>
+    private async Task CheckCombineAsync(HttpListenerContext c)
+    {
+        var ids = (await JsonSerializer.DeserializeAsync<ShareRequest>(c.Request.InputStream, Json))!.Ids;
+        var formats = await Mp4Joiner.CompareAsync([.. ids.Select(PathOf)], _quit.Token);
+        await ReplyJson(c, new { clips = ids.Zip(formats, (id, f) => new { id, f.Problem }) });
+    }
+
+    /// <summary>Makes one clip of several, in the order given. It goes on if the window closes, like a trim.</summary>
+    private async Task CombineAsync(HttpListenerContext c)
+    {
+        var clips = (await JsonSerializer.DeserializeAsync<ShareRequest>(c.Request.InputStream, Json))!.Ids.Select(PathOf).ToList();
+        if (clips.Count < 2) throw new InvalidDataException("Choose at least two clips.");
+        if (Interlocked.Exchange(ref _combining, 1) == 1) throw new InvalidOperationException("Other clips are still being combined. Try again when that's done.");
+        Interlocked.Increment(ref _unfinished);
+        var stop = _stopCombining = CancellationTokenSource.CreateLinkedTokenSource(_quit.Token);
+        foreach (var clip in clips) Hold(clip);
+        TellInUse();
+        try
+        {
+            var folder = Path.GetDirectoryName(clips[0])!;
+            if (SafeCopy.Free(folder) is { } free && free - SafeCopy.KeepFree < clips.Sum(clip => new FileInfo(clip).Length))
+                throw new IOException("There isn't enough room on the drive for the combined clip.");
+            string target;
+            for (var n = 1; ; n++)
+            {
+                target = Path.Combine(folder, $"Clip {DateTime.Now:yyyy-MM-dd HH-mm-ss} (combined{(n == 1 ? "" : $" {n}")}).mp4");
+                if (!File.Exists(target)) break;
+            }
+            var begins = await Mp4Joiner.JoinAsync(clips, target, Playable.StartOfAsync, percent => Broadcast(new { type = "combining", percent }), stop.Token);
+            Characters.CopyToCombined(clips, target);
+            Bookmarks.CopyToCombined(clips, target, begins);
+            await ReplyJson(c, View(new FileInfo(target), Mp4.Read(target), null, Characters.Load(), Titles.Load(), Bookmarks.Load()));
+        }
+        catch (OperationCanceledException) { await ReplyJson(c, new { stopped = true }); }
+        finally
+        {
+            foreach (var clip in clips) LetGo(clip);
+            TellInUse();
+            Volatile.Write(ref _combining, 0);
+            Interlocked.Decrement(ref _unfinished);
+        }
     }
 
     private async Task StartUploadAsync(HttpListenerContext c, string id, string path)
@@ -1159,6 +1220,18 @@ internal sealed class Library
     }
 
     // ---- media -----------------------------------------------------------
+
+    /// <summary>A few seconds of one of the clip's sounds. The page mixes them.</summary>
+    private static async Task SoundAsync(HttpListenerContext c, string path, string name)
+    {
+        var from = double.Parse(c.Request.QueryString["from"] ?? "0", System.Globalization.CultureInfo.InvariantCulture);
+        if (await Sound.PieceAsync(path, name, from, CancellationToken.None) is not { } piece) { c.Response.StatusCode = 204; c.Response.Close(); return; }
+        c.Response.ContentType = "audio/aac";
+        c.Response.Headers["X-Start"] = piece.Start.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        c.Response.ContentLength64 = piece.Data.Length;
+        await c.Response.OutputStream.WriteAsync(piece.Data);
+        c.Response.Close();
+    }
 
     internal static async Task VideoAsync(HttpListenerContext c, string path)
     {

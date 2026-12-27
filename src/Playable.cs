@@ -67,6 +67,41 @@ internal static class Playable
         finally { One.Release(); }
     }
 
+    /// <summary>The first frames of a clip, encoded anew for <see cref="Mp4Joiner"/>, which deletes the file. It takes one or two seconds, so it doesn't wait for <see cref="One"/>.</summary>
+    public static async Task<string> StartOfAsync(string clip, int frames, int number, int fps, CancellationToken cancel)
+    {
+        Directory.CreateDirectory(Folder);
+        var start = Path.Combine(Folder, $"{Guid.NewGuid():N}{SafeCopy.Partial}");
+        try
+        {
+            if (await RunAsync("start", clip, start, $"{frames},{number},{fps}", _ => { }, cancel)) return start;
+            throw new IOException("The start of a clip couldn't be encoded. The clip may be damaged.");
+        }
+        catch
+        {
+            Delete(start);
+            throw;
+        }
+    }
+
+    /// <summary>One sound track, mixed from several of a clip's. Whoever asks deletes the file.</summary>
+    /// <param name="progress">0 to 99.</param>
+    public static async Task<string> MixAsync(string clip, string how, Action<int> progress, CancellationToken cancel)
+    {
+        Directory.CreateDirectory(Folder);
+        var mix = Path.Combine(Folder, $"{Guid.NewGuid():N}{SafeCopy.Partial}");
+        try
+        {
+            if (await RunAsync("mix", clip, mix, how, progress, cancel)) return mix;
+            throw new IOException("The sound couldn't be mixed, so nothing was saved. The clip may be damaged, or the drive is full.");
+        }
+        catch
+        {
+            Delete(mix);
+            throw;
+        }
+    }
+
     /// <summary>A picture for the list, which Windows can't make of these clips either. Null if that fails.</summary>
     public static async Task<byte[]?> PictureAsync(string clip)
     {
@@ -97,9 +132,9 @@ internal static class Playable
         Delete(FileFor(clip, ".jpg"));
     }
 
-    private static async Task<bool> RunAsync(string kind, string clip, string target, string with, Action<int> progress, CancellationToken cancel)
+    private static async Task<bool> RunAsync(string kind, string clip, string target, string how, Action<int> progress, CancellationToken cancel)
     {
-        var info = EngineHost.SelfStartInfo("convert", kind, clip, target, with);
+        var info = EngineHost.SelfStartInfo("convert", kind, clip, target, how);
         if (Environment.GetEnvironmentVariable("BABACLIPS_TEST_CONVERTER") is { } test) (info.FileName, _) = (test, info.ArgumentList.Remove(Path.Combine(AppContext.BaseDirectory, "BabaClips.dll")));
         info.RedirectStandardOutput = info.RedirectStandardError = true;
         using var process = new Process { StartInfo = info };

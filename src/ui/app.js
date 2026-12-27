@@ -71,6 +71,8 @@ events.onmessage = e => {
     if (m.ready) { $('making').hidden = true; video.src = media('playable', clip.id); paintFilm(); }
     else sayMaking(m.problem ?? `Getting the picture ready, ${m.percent}%`);
   }
+  if (m.type === 'mixing' && mixing) mixing.textContent = `Saving, ${m.percent}%`;
+  if (m.type === 'combining' && joining) $('join').querySelector('.main').textContent = `Combining, ${m.percent}%`;
   if (m.type === 'sharing') { paintSending(m.sharing); if (!m.sharing) sharedAll(m); }
   if (m.type === 'failed') { uploading.delete(m.id); paintActions(); fail(m.message, 'POST upload'); }
   if (m.type === 'uploaded') {
@@ -91,7 +93,8 @@ async function refresh(select) {
   try { data = await call('/clips'); } catch (e) { fail(e); return; }
   clips = data.clips;
   ({ connected, clipSeconds, bookmarking } = data);
-  if (!clips.length) paintStart(data);
+  if (!clips.length) { expand(false); paintStart(data); }
+  $('expand').disabled = !clips.length;
   const asked = clips.find(c => c.id === select);
   if (asked && !matches(asked)) filter.kind = ''; // a trim you just made shouldn't be hidden
   if (asked && !found(asked)) closeSearch();
@@ -99,7 +102,7 @@ async function refresh(select) {
 
   const wanted = clips.find(c => c.id === (select ?? clip?.id)) ?? visible()[0] ?? null;
   if (inSettings()) { clip = wanted ?? clip; return; }
-  if (wanted?.id !== clip?.id || !clip) open(wanted);
+  if (wanted?.id !== clip?.id || !clip) { open(wanted); settle(!!asked); } // back from a new trim is the clip it came from
   else {
     clip = wanted;
     if (clip && document.activeElement !== $('title')) $('title').value = titleOf(clip);
@@ -147,18 +150,20 @@ const visible = () => clips.filter(c => matches(c) && found(c));
 
 function paintShelf() {
   if (!clips.some(c => c.game === filter.game)) filter.game = '';
-  paintFilters();
 
   const list = $('list'), scroll = list.scrollTop, focused = document.activeElement?.dataset?.id;
+  const loaded = new Map([...list.querySelectorAll('.clip img')].map(image => [image.closest('.clip').dataset.id, image])); // so they don't flicker
+  nearby.disconnect();
   list.replaceChildren();
   let day = '';
   for (const c of clips.filter(c => matches(c))) { // the search hides rows in sift()
     const label = dayOf(new Date(c.saved));
     if (label !== day) list.append(make('h2', { textContent: day = label }));
     const still = make('span', { className: 'still' });
-    const image = make('img', { alt: '', loading: 'lazy', src: media('thumbnail', c.id) });
+    const image = loaded.get(c.id) ?? make('img', { alt: '' });
     image.onerror = () => image.remove();
     still.append(image);
+    nearby.observe(still);
     if (c.duration) still.append(make('span', { className: 'time', textContent: brief(c.duration) }));
     const about = make('span', { className: 'about' }), first = make('span', {}), kinds = make('span', {});
     const time = timeOf(c), called = labelOf(c), who = playedAs(c);
@@ -174,7 +179,12 @@ function paintShelf() {
     if (who && who !== called) kinds.append(make('span', { className: 'who', textContent: who, title: who }));
     if (score) kinds.append(make('span', { className: 'score', textContent: score, title: `Kills, deaths and assists: ${score}` }));
     else if (called !== time) kinds.append(make('time', { textContent: time })); // a score already tells recordings apart
-    if (c.kind !== 'clip') kinds.append(make('em', { className: c.kind, textContent: c.kind === 'trim' ? 'Trim' : 'Full recording' }));
+    if (c.kind !== 'clip') { // the card's colour says it too, but not to everyone
+      const name = { trim: 'Trimmed clip', combined: 'Combined clip', session: 'Full recording' }[c.kind];
+      const kind = make('em', { className: 'kind', role: 'img', ariaLabel: name, title: name });
+      kind.append(line(types[c.kind].symbol));
+      kinds.append(kind);
+    }
     if (c.kind === 'session' && c.bookmarks.length) {
       const marks = make('span', { className: 'marks', textContent: c.bookmarks.length, title: count(c.bookmarks.length, 'bookmark') });
       marks.prepend(line(PAW));
@@ -186,6 +196,7 @@ function paintShelf() {
     const row = make('button', { className: 'clip', title: called === time ? '' : time });
     row.dataset.id = c.id;
     row.style.setProperty('--game', colorOf(c.game));
+    row.style.setProperty('--type', types[c.kind].color);
     row.setAttribute('aria-current', c.id === clip?.id && !inSettings());
     row.append(still, about);
     row.onclick = e => pick(c, e);
@@ -195,6 +206,15 @@ function paintShelf() {
   list.scrollTop = scroll;
   if (focused) list.querySelector(`[data-id="${focused}"]`)?.focus();
 }
+// Pictures load within one screen of what you see. Those you scroll past are given up, because the browser asks for only six things
+// at once, and hundreds of pictures in line would hold up the clip you click. Those far away are let go, which saves memory.
+const nearby = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    const image = target.querySelector('img');
+    if (!isIntersecting) image?.removeAttribute('src');
+    else if (image && !image.hasAttribute('src')) image.src = media('thumbnail', target.closest('.clip').dataset.id);
+  }
+}, { root: $('list'), rootMargin: '100% 0px' });
 function gameTag(game) {
   const text = shortNames[game] ?? game, tag = make('em', { className: 'game', textContent: text, title: game });
   tag.classList.toggle('whole', text.length <= 9); // a long title gives way to it, not the other way round
@@ -202,14 +222,17 @@ function gameTag(game) {
 }
 $('show-all').onclick = () => { filter.game = filter.kind = ''; closeSearch(); paintShelf(); open(visible()[0] ?? null); };
 
+/** Puts a clip in the player. In the library, where the player rests, it's only the one you go back to. */
 function open(next) {
   clip = next;
   if (failedTask === 'play') hideProblem();
   hideSettings();
   for (const row of document.querySelectorAll('.clip')) row.setAttribute('aria-current', row.dataset.id === clip?.id);
-  document.querySelector('.clip[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+  showCurrent();
   video.pause();
-  if (!clip) { leaveFull(); video.removeAttribute('src'); video.load(); return; }
+  unopened = expanded;
+  settle();
+  if (!clip || expanded) { closeSound(); leaveFull(); filmJob++; video.removeAttribute('src'); video.load(); return; }
 
   const readable = !!clip.duration;
   $('unplayable').hidden = readable;
@@ -225,6 +248,7 @@ function open(next) {
   trimIn = 0; trimOut = to;
   mark = -1; wide = null;
   drawMarks();
+  drawLevels();
   $('title').value = titleOf(clip);
   $('title').placeholder = `Name this ${clip.kind === 'session' ? 'recording' : 'clip'}`;
   paintTrim();
@@ -256,12 +280,14 @@ const gameSymbols = {
   Minecraft: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   Desktop: 'M3 5h18v11.5H3zM9 20h6M12 16.5V20',
 };
+const JOINED = 'M2.5 7h19v10h-19zM8.8 7v10M15.2 7v10';
 // The colours are the ones of the tags in the list.
 const types = {
   '': { name: 'All types', short: 'All types', color: 'var(--ink)', symbol: ALL },
   session: { name: 'Full recordings', short: 'Full', color: 'var(--session)', symbol: 'M3.5 5.5h17v13h-17zM7.5 5.5v13M16.5 5.5v13M3.5 9.8h4M3.5 14.2h4M16.5 9.8h4M16.5 14.2h4' },
   clip: { name: 'Clips', short: 'Clips', color: 'var(--play)', symbol: 'M3.5 6h12v12h-12zM15.5 10.5l5-3v9l-5-3' },
   trim: { name: 'Trimmed clips', short: 'Trimmed', color: 'var(--trim)', symbol: 'M3.5 6.5a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M3.5 17.5a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M8.2 8L20 17M8.2 16L20 7' },
+  combined: { name: 'Combined clips', short: 'Combined', color: 'var(--combined)', symbol: JOINED },
   shared: { name: 'Shared clips', short: 'Shared', color: 'var(--on)', symbol: 'M10 14a4 4 0 005.7 0l3-3A4 4 0 0013 5.3l-1.3 1.3M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.7l1.3-1.3' },
 };
 
@@ -289,13 +315,14 @@ function kindBadge(kind) {
   return badge;
 }
 
-// Each number is what you'd see after picking that, so it follows the other filter.
-const countWith = change => clips.filter(c => matches(c, { ...filter, ...change })).length;
+// Each number is what you'd see after picking that, so it follows the other filter and the search.
+const countWith = change => clips.filter(c => matches(c, { ...filter, ...change }) && found(c)).length;
 
 function paintFilters() {
+  $('top').querySelector('h2 small').textContent = clips.length ? clips.length.toLocaleString() : '';
   $('filters').hidden = !clips.length || selecting();
   const games = new Set(clips.map(c => c.game)).size, { game, kind } = filter, n = countWith({});
-  const shown = kind ? count(n, kind === 'session' ? 'recording' : 'clip') : `${n} in all`; // "Clips" is one of the types
+  const shown = kind ? count(n, kind === 'session' ? 'recording' : 'clip') : `${n} ${query.length ? 'found' : 'in all'}`; // "Clips" is one of the types
   const paint = (id, badge, name, detail, title, tone) => {
     const text = make('span', {});
     text.append(make('b', { textContent: name }), make('small', { textContent: detail }));
@@ -353,6 +380,7 @@ function hangMenu(button, menu, fill) {
     fill();
     // The browser focuses this as the menu opens, before any key can arrive.
     (menu.querySelector('.find:not([hidden]) input') ?? menu.querySelector('[aria-current]') ?? menu.querySelector('button')).autofocus = true;
+    requestAnimationFrame(() => unfold(button, menu)); // it's open by then, but not painted yet
   });
   menu.addEventListener('toggle', e => { if (e.newState === 'open') menu.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); });
   menu.addEventListener('keydown', e => {
@@ -368,9 +396,23 @@ function hangMenu(button, menu, fill) {
     if (e.key === 'ArrowDown') { e.preventDefault(); menu.showPopover({ source: button }); }
   });
 }
+/** The menu springs out of its button, up or down, and its rows follow one after the other. Closing is a quick fade in app.css. */
+function unfold(button, menu) {
+  if (calm.matches || !menu.matches(':popover-open')) return;
+  const up = menu.getBoundingClientRect().top < button.getBoundingClientRect().top, from = up ? 10 : -10;
+  menu.style.transformOrigin = up ? 'bottom' : 'top';
+  menu.animate({ opacity: [0, 1], scale: ['1 .86', '1 1'], translate: [`0 ${from}px`, '0 0'] }, { duration: 260, easing: 'cubic-bezier(.25, 1.35, .45, 1)' });
+  const rows = [...menu.querySelectorAll('button')].slice(0, 9);
+  if (up) rows.reverse();
+  rows.forEach((row, i) => row.animate({ opacity: [0, 1], translate: [`0 ${from}px`, '0 0'] },
+    { duration: 220, delay: 30 + i * 22, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'backwards' }));
+}
 for (const which of ['game', 'kind']) hangMenu($(which), $(`${which}-menu`), () => {
   const menu = $(`${which}-menu`);
-  menu.style.setProperty('--top', `${$('filters').getBoundingClientRect().bottom + 8}px`);
+  const filters = $('filters').getBoundingClientRect(), wide = Math.min(filters.width, 296);
+  menu.style.setProperty('--top', `${filters.bottom + 8}px`);
+  menu.style.setProperty('--wide', `${wide}px`);
+  menu.style.setProperty('--left', `${Math.min($(which).getBoundingClientRect().left, filters.right - wide)}px`);
   $('find-game').value = '';
   $('find-game').autofocus = false;
   if (which === 'game') paintGameMenu();
@@ -379,8 +421,8 @@ for (const which of ['game', 'kind']) hangMenu($(which), $(`${which}-menu`), () 
 
 // ---- search ----------------------------------------------------------------
 
-// The magnifying glass grows into a field that covers the two filters. Closing it clears it, so a search can't
-// be left on unseen. The filters still count while it covers them, so the field names the ones that are on.
+// In a wide list the field is always there. Otherwise the magnifying glass grows into one that covers the two filters, which
+// still count, so it names the ones that are on. Closing it clears it, so a search can't be left on unseen.
 let query = [];
 const plain = text => text.normalize('NFD').replace(/[\u0300-\u036f'’.]/g, '').toLowerCase(); // kaisa finds Kai'Sa
 
@@ -419,13 +461,156 @@ function found(c) {
   });
 }
 
+// ---- the list's three widths -----------------------------------------------
+
+// Beside the player, folded into a strip, or over the whole window as the library. It's the same list each time: these are two
+// classes, and app.css picks rows or tiles by the list's own width.
+let folded = false, expanded = false;
+let unopened = false; // the player doesn't have the current clip yet, because it was picked while the library was open
+let place = 0; // how far the library was scrolled
+const showCurrent = () => document.querySelector('.clip[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+
+function fold(on) {
+  if (on === folded) return;
+  if (on) { unselect(); closeSearch(); } // neither should stay on unseen
+  folded = on;
+  paintLayout();
+}
+function expand(on) {
+  if (on === expanded) return;
+  if (on) {
+    if (inSettings()) leaveSettings();
+    if (!clips.length) return;
+    video.pause();
+    leaveFull();
+  } else place = $('list').scrollTop;
+  document.querySelector('.menu:popover-open')?.hidePopover();
+  expanded = on;
+  paintLayout();
+  if (on) { $('list').scrollTop = place; showCurrent(); }
+  else if (unopened) open(clip);
+  settle();
+  paintBatch(); // one clip can be selected here, but not beside the player
+}
+function paintLayout() {
+  document.body.classList.toggle('folded', folded && !expanded);
+  document.body.classList.toggle('library', expanded);
+  const place = $(expanded ? 'above' : 'shelf');
+  if ($('status').parentNode !== place) place.append($('status')); // at the top right in the library, below the list beside the player
+  $('fold').title = $('fold').ariaLabel = folded ? 'Show the clips (L)' : 'Hide the clips (L)';
+  $('expand').title = $('expand').ariaLabel = expanded ? 'Back to the player (G)' : 'Library: clips over the whole window (G)';
+  showCurrent();
+}
+
+/** Makes a change to the list's width as a short slide. The page itself changes at once: the browser takes a picture of before
+ *  and moves it to after (app.css, "slide"), so nothing is laid out again on the way. The change is made one frame later. */
+let gliding = null;
+function glide(change, how = 'opening') {
+  if (!document.startViewTransition || calm.matches) { change(); return; }
+  const root = document.documentElement;
+  root.classList.remove('gliding', 'folding', 'opening');
+  root.classList.add('gliding', how);
+  const slide = gliding = document.startViewTransition(change);
+  slide.ready.catch(() => {}); // skipped, because another one started or the window is hidden. The change is made anyway
+  slide.finished.finally(() => {
+    if (slide !== gliding) return;
+    gliding = null;
+    root.classList.remove('gliding', how);
+  });
+}
+const toggleFold = () => glide(() => fold(!folded), 'folding'), toggleLibrary = () => glide(() => expand(!expanded));
+$('fold').onclick = toggleFold;
+$('expand').onclick = toggleLibrary;
+
+/** Opens a clip in the player, wherever you clicked it. */
+function show(c) {
+  const back = expanded && c.id === clip?.id; // it's still there, with its trim
+  if (expanded && !back) { clip = c; unopened = true; }
+  if (expanded) glide(() => { expand(false); settle(true); });
+  else { open(c); settle(true); }
+}
+/** The arrow keys in the library only move the focus, so the player keeps its clip. Enter is a click on the tile. */
+function step(key) {
+  const tiles = [...$('list').querySelectorAll('.clip:not([hidden])')], at = tiles.indexOf(document.activeElement);
+  let next = { ArrowLeft: tiles[at - 1], ArrowRight: tiles[at + 1], Home: tiles[0], End: tiles.at(-1) }[key];
+  if (at < 0) next = tiles.find(tile => tile.dataset.id === clip?.id) ?? tiles[0];
+  else if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const down = key === 'ArrowDown', from = tiles[at].getBoundingClientRect();
+    let row = null, off = Infinity;
+    for (const tile of down ? tiles.slice(at + 1) : tiles.slice(0, at).reverse()) {
+      const { top, left } = tile.getBoundingClientRect();
+      if (Math.abs(top - from.top) < 1) continue; // the row you're on
+      row ??= top;
+      if (Math.abs(top - row) >= 1) break; // past the next one
+      if (Math.abs(left - from.left) < off) { off = Math.abs(left - from.left); next = tile; }
+    }
+  }
+  next?.focus({ focusVisible: true });
+}
+
+// ---- back and forward -------------------------------------------------------
+
+// The library, Settings and each clip you pick are pages in the browser's own history, so the mouse's side buttons and Alt with
+// Left or Right work as on the web. Moving through clips with the arrow keys stays on one page, or going back would take as long.
+let at = history.state?.at ?? 0, last = at; // where we are in the history, and where it ends
+let settling = false, stepped = false, returning = false;
+const here = () => inSettings() ? 'settings' : expanded ? 'library' : `clip/${clip?.id ?? ''}`;
+const isClip = page => page.startsWith('clip/');
+
+/** Notes where you are, once everything that one click does is done. `step` is for a clip you picked. */
+function settle(step = false) {
+  stepped ||= step;
+  if (!settling) queueMicrotask(() => { settling = false; note(stepped); stepped = false; });
+  settling = true;
+}
+function note(step) {
+  const page = here(), { page: before, from } = history.state ?? {};
+  if (page === before) return;
+  if (!before || (isClip(page) && isClip(before) && !step)) history.replaceState({ page, from, at }, '');
+  else if (page === from && !step) { returning = true; history.back(); } // closing something is going back, not a new page
+  else { history.pushState({ page, from: before, at: ++at }, ''); last = at; }
+}
+addEventListener('popstate', ({ state }) => {
+  if (!state) return;
+  const way = Math.sign(state.at - at);
+  if (returning) { returning = false; at = state.at; settle(); return; }
+  if (asking()) { if (way) history.go(at - state.at); return; } // the question first
+  at = state.at;
+  const { page } = state, next = clips.find(c => page === `clip/${c.id}`);
+  if (page === here() || (isClip(page) && !next) || (page === 'library' && !clips.length)) { // nothing to see, or it was deleted
+    if (way < 0 ? at > 0 : way > 0 && at < last) history.go(way);
+    else history.replaceState({ ...state, page: here() }, '');
+    return;
+  }
+  document.querySelector('.menu:popover-open')?.hidePopover();
+  unselect();
+  leaveFull();
+  if (page === 'settings') showSettings();
+  else if (page === 'library') glide(() => expand(true));
+  else if (expanded) show(next);
+  else open(next);
+});
+// Not left to the browser, because it skips pages that you did nothing on, and could go back to before BabaClips.
+const walk = way => { if (way > 0 || at > 0) history.go(way); };
+for (const type of ['mousedown', 'mouseup']) addEventListener(type, e => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault();
+  if (type === 'mouseup') walk(e.button === 3 ? -1 : 1);
+}, true);
+addEventListener('keydown', e => {
+  const way = e.altKey && !e.ctrlKey && !e.shiftKey ? { ArrowLeft: -1, ArrowRight: 1 }[e.key] : { BrowserBack: -1, BrowserForward: 1 }[e.key];
+  if (!way || listening) return;
+  e.preventDefault();
+  if (!e.repeat) walk(way);
+}, true);
+
 // ---- several at once -------------------------------------------------------
 
 // Shift-click selects everything from the last clip you clicked, Ctrl-click adds or takes out one, as in Windows. One clip
-// is what the player shows, so a selection starts at two. It only holds clips you can see.
+// is what the player shows, so a selection starts at two, or at one in the library. It only holds clips you can see.
 const chosen = new Set(); // ids
 let anchor = null; // where the next Shift-click starts, or null for the clip in the player
-const selecting = () => chosen.size > 1;
+const selecting = () => chosen.size > (expanded ? 0 : 1);
 const picked = () => clips.filter(c => chosen.has(c.id));
 /** "2 recordings and 3 clips". `mark` is for text that goes through write(), which gives each its own colour. */
 const what = (list, mark = false) => {
@@ -437,10 +622,10 @@ const megabytes = list => list.reduce((sum, c) => sum + c.bytes, 0) / 1e6;
 
 function pick(c, e) {
   const adds = e.ctrlKey || e.metaKey;
-  if (!e.shiftKey && !adds) { unselect(); open(c); return; }
+  if (!e.shiftKey && !adds) { unselect(); show(c); return; }
   if (inSettings()) leaveSettings();
   const shown = visible().map(c => c.id), at = shown.indexOf(c.id);
-  if (!chosen.size && shown.includes(clip?.id)) chosen.add(clip.id);
+  if (!chosen.size && !expanded && shown.includes(clip?.id)) chosen.add(clip.id);
   if (e.shiftKey) {
     const start = shown.indexOf(anchor ?? clip?.id), first = start < 0 ? at : start;
     if (!adds) chosen.clear();
@@ -451,7 +636,7 @@ function pick(c, e) {
     anchor = c.id;
   }
   const [only] = chosen;
-  if (chosen.size === 1 && only !== clip?.id) open(clips.find(c => c.id === only));
+  if (!expanded && chosen.size === 1 && only !== clip?.id) open(clips.find(c => c.id === only));
   paintBatch();
 }
 function unselect() {
@@ -461,7 +646,7 @@ function unselect() {
   paintBatch();
 }
 function paintBatch() {
-  if (chosen.size < 2) { chosen.clear(); anchor = null; }
+  if (!selecting()) { chosen.clear(); anchor = null; }
   for (const row of $('list').querySelectorAll('.clip')) {
     const on = chosen.has(row.dataset.id);
     row.classList.toggle('chosen', on);
@@ -469,18 +654,22 @@ function paintBatch() {
   }
   $('batch').hidden = !selecting();
   $('filters').hidden = !clips.length || selecting();
+  const summary = $('top').querySelector('p'), clear = $('unselect');
+  for (const el of [$('top').querySelector('h2'), $('fold'), $('expand'), $('open-settings')]) el.hidden = selecting();
+  summary.hidden = clear.hidden = !selecting();
   if (!selecting()) return;
   const all = picked(), able = all.filter(canShare), linked = !able.length && all.some(c => c.url), moving = all.some(onItsWay);
-  const [number, detail] = $('batch').querySelector('p').children;
-  write(number, `${now(all.length)} selected`);
+  const [number, detail] = summary.children;
+  write(number, `${now(all.length)} ${all.length === 1 ? 'item' : 'items'}`);
   write(detail, now(size(megabytes(all))));
-  $('batch').querySelector('p').title = what(all);
-  $('share-all').textContent = linked ? 'Copy links' : 'Share';
+  summary.title = what(all);
+  $('share-all').querySelector('span').textContent = linked ? 'Copy links' : 'Share';
   $('share-all').classList.toggle('linked', linked);
   $('share-all').disabled = !linked && (!able.length || !!sending);
   $('share-all').title = linked ? '' : sending ? 'Other clips are still being shared' : able.length ? '' : 'Trim these to 10 minutes or less to share them';
+  $('combine').disabled = all.length < 2 || all.some(c => !c.duration);
   $('delete-all').disabled = moving;
-  $('delete-all').title = moving ? 'Some of these are being shared' : 'Delete';
+  $('delete-all').title = moving ? 'Some of these are being shared' : '';
 }
 
 const onItsWay = c => uploading.has(c.id) || !!sending?.left.includes(c.id);
@@ -537,6 +726,100 @@ $('delete-all').onclick = async () => {
   else say(`${what(done)} moved to the Recycle Bin${!linked ? '' : answer === 'other' ? '. The links still work' : ', and the links are removed'}.`);
 };
 
+// Several clips in one video. The window lists them, oldest first, and they're combined in the order you give them.
+let order = []; // clips, with why one doesn't fit under `problem`
+let joining = false;
+const fitting = () => order.filter(c => !c.problem);
+function paintJoin() {
+  const box = $('join'), list = box.querySelector('ol'), focused = document.activeElement?.dataset?.join;
+  let n = 0;
+  list.replaceChildren(...order.map(c => {
+    const row = make('li', { tabIndex: 0, draggable: !joining }), text = make('span', {}), image = make('img', { alt: '', src: media('thumbnail', c.id), draggable: false });
+    row.dataset.join = c.id;
+    row.classList.toggle('left-out', !!c.problem);
+    image.onerror = () => image.remove();
+    const still = make('i', {}), day = dayOf(new Date(c.saved)), called = labelOf(c);
+    still.append(image);
+    text.append(make('b', { textContent: called }), make('small', { textContent: c.problem ? `Left out. ${c.problem}` : called === timeOf(c) ? day : `${day}, ${timeOf(c)}` }));
+    row.append(make('em', { textContent: c.problem ? '' : ++n }), still, text, make('time', { textContent: c.duration ? brief(c.duration) : '' }));
+    return row;
+  }));
+  if (focused) list.querySelector(`[data-join="${focused}"]`)?.focus();
+  const fit = fitting(), seconds = fit.reduce((sum, c) => sum + c.duration, 0);
+  write(box.querySelector('strong'), fit.length < 2 ? 'These clips don\'t fit together, so they can\'t be combined.' : `${now(brief(seconds))} long, about ${now(size(megabytes(fit)))}`);
+  const go = box.querySelector('.main');
+  go.disabled = joining || fit.length < 2;
+  if (!joining) go.textContent = fit.length < 2 ? 'Combine' : `Combine ${fit.length} clips`;
+}
+function moveJoin(id, to) {
+  const at = order.findIndex(c => c.id === id);
+  if (joining || at < 0 || to < 0 || to >= order.length || to === at) return;
+  order.splice(to, 0, ...order.splice(at, 1));
+  paintJoin();
+}
+function sayJoin(problem = '') {
+  $('join-problem').textContent = problem;
+  $('join-problem').hidden = !problem;
+}
+$('combine').onclick = async () => {
+  const all = picked().sort((a, b) => new Date(a.saved) - new Date(b.saved));
+  $('combine').disabled = true;
+  try {
+    const { clips: checked } = await call('/combine/check', { ids: all.map(c => c.id) });
+    order = all.map((c, i) => ({ ...c, problem: checked[i].problem }));
+  } catch (e) { fail(e); return; }
+  finally { paintBatch(); }
+  sayJoin();
+  paintJoin();
+  $('join').showModal();
+};
+$('join').querySelector('ol').addEventListener('keydown', e => {
+  const id = e.target.dataset.join, step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (!id || !step) return;
+  e.preventDefault();
+  moveJoin(id, order.findIndex(c => c.id === id) + step);
+});
+let dragged = null; // the id of the clip you're dragging
+$('join').querySelector('ol').addEventListener('dragstart', e => {
+  dragged = e.target.closest('li').dataset.join;
+  e.dataTransfer.effectAllowed = 'move';
+  e.target.closest('li').classList.add('dragged');
+});
+$('join').querySelector('ol').addEventListener('dragover', e => {
+  if (!dragged) return;
+  e.preventDefault();
+  const rows = [...e.currentTarget.children], from = order.findIndex(c => c.id === dragged);
+  const past = rows.filter((row, i) => i !== from && e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2).length;
+  if (past === from) return;
+  // The rows move instead of being made again, because the browser drops a drag whose row is gone.
+  const row = rows[from];
+  order.splice(past, 0, ...order.splice(from, 1));
+  e.currentTarget.insertBefore(row, rows.filter(r => r !== row)[past] ?? null);
+});
+$('join').querySelector('ol').addEventListener('drop', e => e.preventDefault());
+$('join').querySelector('ol').addEventListener('dragend', () => { dragged = null; paintJoin(); });
+$('join').querySelector('div > button').onclick = () => $('join').close();
+$('join').addEventListener('close', () => { if (joining) call('/combine/stop', {}).catch(() => {}); });
+$('join').querySelector('.main').onclick = async () => {
+  const ids = fitting().map(c => c.id);
+  joining = true;
+  sayJoin();
+  paintJoin();
+  $('join').querySelector('.main').textContent = 'Combining';
+  let made = null, problem = '';
+  try { made = await call('/combine', { ids }); }
+  catch (e) { problem = e.message; }
+  joining = false;
+  if (problem && $('join').open) { sayJoin(problem); paintJoin(); return; }
+  $('join').close();
+  if (problem) { fail(problem, 'POST combine'); return; }
+  if (made.stopped) { say('Stopped. Nothing was made.'); return; }
+  unselect();
+  expand(false);
+  await refresh(made.id);
+  say(`Combined ${ids.length} clips. The originals are still here.`);
+};
+
 // Clips on their way, below the list. The program does the work, so closing this window doesn't stop it.
 let sending = null;
 function paintSending(next) {
@@ -565,11 +848,10 @@ function sharedAll({ urls, total, problem, warning, stopped }) {
 const searching = () => $('filters').classList.contains('searching');
 function openSearch() {
   if (!clips.length) return;
+  fold(false);
   unselect(); // its bar is where the search goes
   document.querySelector('.menu:popover-open')?.hidePopover();
   $('filters').classList.add('searching');
-  $('game').inert = $('kind').inert = true;
-  $('open-search').tabIndex = -1;
   $('find').focus();
   $('find').select();
   paintSearch();
@@ -577,13 +859,11 @@ function openSearch() {
 function closeSearch() {
   if (!searching()) return;
   $('filters').classList.remove('searching');
-  $('game').inert = $('kind').inert = false;
-  $('open-search').tabIndex = 0;
   if ($('search').contains(document.activeElement)) document.activeElement.blur(); // so Space plays again
   $('find').value = '';
   query = [];
   sift();
-  document.querySelector('.clip[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+  showCurrent();
 }
 
 // Hides rows instead of making new ones, so typing doesn't reload the pictures.
@@ -597,6 +877,7 @@ function sift() {
   }
   for (const id of chosen) if (!shown.has(id)) chosen.delete(id); // deleted or hidden, so you can't act on what you don't see
   paintBatch();
+  paintFilters();
   paintSearch();
 }
 
@@ -624,7 +905,11 @@ function paintSearch() {
 }
 const cross = () => line('M7 7l10 10M17 7L7 17');
 
-$('open-search').onclick = openSearch;
+$('search').onclick = e => { if (!e.target.closest('#find, p, #close-search')) openSearch(); };
+$('find').onfocus = () => { if (!searching()) openSearch(); };
+$('find').onblur = () => { // in a wide list there's nothing to close when it's empty, so Escape is free again
+  if (!$('find').value && getComputedStyle($('search')).getPropertyValue('--always')) $('filters').classList.remove('searching');
+};
 $('close-search').onclick = closeSearch;
 $('no-hits').querySelector('button').onclick = () => { filter.game = filter.kind = ''; paintShelf(); if (!clip) open(visible()[0] ?? null); $('find').focus(); };
 $('find').oninput = () => {
@@ -636,17 +921,21 @@ $('search').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearch(); return; } // or it would leave Settings too
   if (e.target !== $('find') || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key) || e.isComposing) return;
   e.preventDefault();
+  if (expanded && e.key !== 'Enter') { step(e.key === 'ArrowDown' ? 'Home' : ''); return; }
   const shown = visible(), at = shown.findIndex(c => c.id === clip?.id);
+  if (expanded) { if (shown.length) { $('find').blur(); show(shown[0]); } return; }
   const next = e.key === 'Enter' ? shown[Math.max(at, 0)] : shown[at < 0 ? 0 : at + (e.key === 'ArrowDown' ? 1 : -1)];
   if (next && (next !== clip || inSettings())) open(next);
-  if (next && e.key === 'Enter') $('find').blur(); // the keys are the player's now
+  if (next && e.key === 'Enter') { $('find').blur(); settle(true); } // the keys are the player's now
 });
 // First in line, because an open menu keeps its keys to itself.
 addEventListener('keydown', e => {
   if (listening || asking()) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); }
   else if (e.key === 'Escape' && selecting() && !isFull()) { e.stopPropagation(); unselect(); }
-  else if (e.key === 'Escape' && searching() && !inSettings() && !$('search').contains(e.target)) closeSearch();
+  else if (e.key === 'Escape' && document.querySelector('.menu:popover-open')) return; // it closes by itself
+  else if (e.key === 'Escape' && searching() && !inSettings()) { e.preventDefault(); e.stopPropagation(); closeSearch(); }
+  else if (e.key === 'Escape' && expanded) { e.preventDefault(); glide(() => expand(false)); }
 }, true);
 
 // ---- what's being captured -------------------------------------------------
@@ -669,6 +958,7 @@ function paintStatus(next) {
   box.className = status.problem ? 'problem' : status.state === 'ready' && status.bookmarks ? 'off' : status.state;
   does.textContent = says[0];
   what.textContent = says[1];
+  box.title = says.filter(Boolean).join('\n'); // the strip only has room for the dot
   clock.hidden = status.state !== 'recording';
   button.hidden = !['ready', 'recording'].includes(status.state) && !status.reinstall;
   button.textContent = status.reinstall ? 'Download BabaClips' : status.state === 'recording' ? 'Stop' : 'Record';
@@ -766,6 +1056,7 @@ async function prepare(c) {
 
 function follow() {
   if (video.paused) return;
+  playSounds();
   if (!pastTrim && video.currentTime >= trimOut - frame() / 2) { video.pause(); seek(trimOut - frame()); return; }
   paintHead(video.currentTime);
   if (performance.now() - glowed > 200 && !calm.matches) paintGlow(.2);
@@ -787,18 +1078,24 @@ function paintGlow(strength = 1) { // less than 1 eases into the new colours
 }
 
 const slider = $('volume').querySelector('input');
-video.volume = localStorage.volume ?? 0.8;
-let audible = video.volume || 0.8; // what the speaker button goes back to
-slider.oninput = () => { video.muted = false; video.volume = localStorage.volume = slider.value; };
+let volume = +(localStorage.volume ?? 0.8), silent = false; // silent only until the window closes, so a forgotten mute doesn't last
+let audible = volume || 0.8; // what the speaker button goes back to
+slider.oninput = () => { silent = false; volume = +slider.value; paintVolume(); };
 // These keys move the slider while it has the focus, instead of the clip.
-slider.onkeydown = e => { if (/^(Arrow|Page|Home|End)/.test(e.key)) e.stopPropagation(); };
+const keepKeys = e => { if (/^(Arrow|Page|Home|End)/.test(e.key)) e.stopPropagation(); };
+slider.onkeydown = keepKeys;
 $('mute').onclick = () => {
-  if (video.muted || !video.volume) { video.volume = localStorage.volume = audible; video.muted = false; }
-  else video.muted = true; // only until the window closes, so a forgotten mute doesn't last
+  if (silent || !volume) { volume = audible; silent = false; }
+  else silent = true;
+  paintVolume();
 };
-video.onvolumechange = () => {
-  const level = video.muted ? 0 : video.volume;
+function paintVolume() {
+  const level = silent ? 0 : volume;
   if (level) audible = level;
+  localStorage.volume = volume;
+  video.volume = volume;
+  video.muted = silent || mixHeard();
+  if (sound) sound.out.gain.setTargetAtTime(level, sound.context.currentTime, .01);
   slider.value = level;
   slider.style.setProperty('--at', level);
   slider.ariaValueText = $('volume').querySelector('output').textContent = `${Math.round(level * 100)}%`;
@@ -806,8 +1103,166 @@ video.onvolumechange = () => {
   $('volume').classList.toggle('quiet', level < 0.5);
   $('mute').ariaLabel = level ? 'Mute' : 'Turn sound on';
   $('mute').title = `${$('mute').ariaLabel} (M)`;
+}
+
+// ---- how loud each sound is ------------------------------------------------
+
+// The recorder keeps every source in a track of its own, by these names. The video element only plays the first
+// track, the finished mix. So once you move a slider, that one is muted and the sources play here instead, five
+// seconds at a time. Saving makes the same mix again from the clip itself (Sound.cs and Converter.cs).
+const sources = {
+  Game: ['Game', 'M7 8h10a4.5 4.5 0 014.4 5.4l-.6 2.8a2.2 2.2 0 01-3.9.8L15.5 15h-7l-1.4 2a2.2 2.2 0 01-3.9-.8l-.6-2.800A4.5 4.5 0 017 8zM8.5 10v3M7 11.500h3M15.5 11.500h.01'],
+  'Voice chat': ['Discord', 'M4 13v-1a8 8 0 0116 0v1M4 13h3v6H5.500A1.5 1.5 0 014 17.500zM20 13h-3v6h1.500a1.5 1.5 0 001.5-1.500z'],
+  Desktop: ['PC sound', 'M3.5 5h17v11h-17zM9 20h6M12 16v4'],
+  Microphone: ['Microphone', 'M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5.5 11a6.5 6.5 0 0013 0M12 17.500V21'],
 };
-video.onvolumechange();
+const PIECE = 5, RATE = 48000, HEADROOM = 8; // four sources, each at most twice as loud
+let levels = {};     // of the clip in the player, 1 for as it was recorded
+let sound = null;    // what plays them, only made once it's needed
+/** The desktop's sound has the game and Discord in it already, so those can't be changed apart from it. */
+const soundsOf = c => (c?.sounds.includes('Desktop') ? ['Desktop', 'Microphone'] : ['Game', 'Voice chat', 'Microphone']).filter(name => c?.sounds.includes(name));
+const mixed = () => Object.values(levels).some(level => level !== 1);
+const mixHeard = () => !!sound?.ready && mixed();
+/** The same as Sound.Limit, so what you save sounds like what you heard. Change both together. */
+const limit = x => Math.abs(x) <= .9 ? x : Math.sign(x) * (.9 + .1 * Math.tanh((Math.abs(x) - .9) / .1));
+
+function openSound() {
+  const context = new AudioContext({ sampleRate: RATE });
+  const into = context.createGain(), bend = context.createWaveShaper(), out = context.createGain(), gains = {};
+  into.gain.value = 1 / HEADROOM; // a curve only takes -1 to 1
+  bend.curve = Float32Array.from({ length: 65537 }, (_, i) => limit((i / 32768 - 1) * HEADROOM));
+  out.gain.value = silent ? 0 : volume;
+  into.connect(bend).connect(out).connect(context.destination);
+  for (const name of soundsOf(clip)) {
+    gains[name] = context.createGain();
+    gains[name].gain.value = levels[name];
+    gains[name].connect(into);
+  }
+  context.suspend(); // the sound card only has work while the clip plays
+  sound = { id: clip.id, context, out, gains, pieces: new Map(), nodes: new Map(), ready: false };
+}
+function closeSound() {
+  sound?.context.close();
+  sound = null;
+}
+
+/** Five seconds of every source, cut to exactly that, so the pieces fit together without a gap. */
+async function loadPiece(mine, n) {
+  const load = async name => {
+    const response = await fetch(`/sound/${mine.id}/${encodeURIComponent(name)}?from=${n * PIECE}&k=${token}`);
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? 'BabaClips stopped responding.');
+    const whole = mine.context.createBuffer(2, PIECE * RATE, RATE);
+    if (response.status === 204) return [name, whole]; // this one is over already
+    const start = +response.headers.get('X-Start'), data = await mine.context.decodeAudioData(await response.arrayBuffer());
+    const skip = Math.round((n * PIECE - start) * RATE);
+    for (const side of [0, 1])
+      whole.copyToChannel(data.getChannelData(Math.min(side, data.numberOfChannels - 1)).subarray(Math.max(0, skip)), side, Math.max(0, -skip));
+    return [name, whole];
+  };
+  const piece = { sounds: null };
+  mine.pieces.set(n, piece);
+  try { piece.sounds = await Promise.all(Object.keys(mine.gains).map(load)); }
+  catch (e) {
+    if (sound !== mine) return; // another clip is in the player
+    closeSound();
+    paintVolume();
+    fail(`The separate sounds can't be played, so you hear the clip as it was recorded. Saving still uses your levels. ${e.message}`, 'sound');
+    return;
+  }
+  if (sound !== mine || mine.ready) return;
+  mine.ready = true; // until now the finished mix played on
+  paintVolume();
+}
+
+function hush() {
+  if (!sound) return;
+  for (const nodes of sound.nodes.values()) for (const node of nodes) node.stop();
+  sound.nodes.clear();
+  sound.context.suspend();
+}
+/** Keeps the sources in step with the picture. Runs with every frame while the clip plays. */
+function playSounds() {
+  if (!sound) return;
+  const { context, pieces, nodes, gains } = sound, t = video.currentTime, n = Math.floor(t / PIECE);
+  if (mixed()) for (const k of [n, n + 1]) if (!pieces.has(k) && k * PIECE < length()) loadPiece(sound, k);
+  for (const k of pieces.keys()) if (k < n || k > n + 1) pieces.delete(k);
+  if (!mixHeard() || video.paused || video.seeking || video.readyState < 3) { if (nodes.size) hush(); return; }
+  if (context.state !== 'running') { context.resume(); return; } // the next frame tries again
+
+  // Clip time 0 on the sound card's clock. What it plays now is heard a little later, so it runs ahead by that much.
+  const now = context.currentTime, zero = now - (context.outputLatency || 0) - t;
+  const off = zero - sound.zero;
+  sound.off = nodes.size ? sound.off * .9 + off * .1 : 0;
+  if (nodes.size && (Math.abs(off) > .25 || Math.abs(sound.off) > .04)) { hush(); return; } // it starts again in step
+  if (!nodes.size) sound.zero = Math.round(zero * RATE) / RATE;
+  for (const k of [n, n + 1]) {
+    if (nodes.has(k) || !pieces.get(k)?.sounds) continue;
+    const at = sound.zero + k * PIECE, late = Math.max(0, now + .01 - at);
+    if (late >= PIECE) continue;
+    nodes.set(k, pieces.get(k).sounds.map(([name, buffer]) => {
+      const node = new AudioBufferSourceNode(context, { buffer });
+      node.connect(gains[name]);
+      node.start(at + late, late);
+      return node;
+    }));
+  }
+}
+video.addEventListener('playing', playSounds);
+video.addEventListener('timeupdate', playSounds); // also when the window is minimized, and nothing is drawn
+for (const event of ['pause', 'seeking', 'waiting', 'emptied']) video.addEventListener(event, hush);
+video.addEventListener('seeked', playSounds);
+
+function setLevel(name, level) {
+  levels[name] = level;
+  if (mixed() && !sound && failedTask === 'sound') hideProblem();
+  if (mixed() && !sound) openSound();
+  sound?.gains[name].gain.setTargetAtTime(level, sound.context.currentTime, .01);
+  if (!mixed()) hush();
+  playSounds();
+  paintVolume();
+  paintLevels();
+  paintActions();
+}
+function drawLevels() {
+  if ($('levels').matches(':popover-open')) $('levels').hidePopover();
+  closeSound();
+  const names = soundsOf(clip);
+  levels = Object.fromEntries(names.map(name => [name, 1]));
+  $('sound').hidden = !names.length || !clip.duration;
+  $('levels').firstElementChild.replaceChildren(...names.map(name => {
+    const row = make('div'), button = make('button'), label = make('label', { textContent: sources[name][0], htmlFor: `level-${name}` });
+    const input = make('input', { type: 'range', min: 0, max: 2, step: .05, id: `level-${name}` });
+    let before = 1;
+    button.append(line(sources[name][1]));
+    button.onclick = () => {
+      if (levels[name]) { before = levels[name]; setLevel(name, 0); } else setLevel(name, before);
+    };
+    input.oninput = () => setLevel(name, +input.value);
+    input.ondblclick = () => setLevel(name, 1);
+    input.onkeydown = keepKeys;
+    row.append(button, label, input, make('output', { ariaHidden: true }));
+    row.dataset.sound = name;
+    return row;
+  }));
+  paintLevels();
+  paintVolume();
+}
+function paintLevels() {
+  for (const row of $('levels').firstElementChild.children) {
+    const name = row.dataset.sound, level = levels[name], [button, , input, output] = row.children;
+    input.value = level;
+    input.style.setProperty('--at', level / 2);
+    input.ariaValueText = output.textContent = `${Math.round(level * 100)}%`;
+    button.title = button.ariaLabel = `${level ? 'Mute' : 'Unmute'} ${sources[name][0]}`;
+    button.replaceChildren(line(sources[name][1] + (level ? '' : 'M4 4l16 16')));
+    row.classList.toggle('silent', !level);
+  }
+  $('levels').querySelector('p button').disabled = !mixed();
+  $('sound').classList.toggle('changed', mixed());
+}
+$('levels').addEventListener('toggle', e => $('sound').classList.toggle('open', e.newState === 'open'));
+$('levels').querySelector('p button').onclick = () => { for (const name in levels) setLevel(name, 1); };
+paintVolume();
 
 // ---- trim ------------------------------------------------------------------
 
@@ -1059,17 +1514,18 @@ async function askDeepLol({ id, played }) {
 function paintActions() {
   if (!clip) return;
   const turn = sending ? sending.left.indexOf(clip.id) : -1; // among several being shared, 0 is the one that's uploading
-  const busy = uploading.has(clip.id) || turn >= 0, cut = trimmed();
+  const busy = uploading.has(clip.id) || turn >= 0, cut = trimmed(), changed = cut || mixed();
   const percentDone = uploading.get(clip.id) ?? (turn === 0 ? sending.percent : 0), readying = preparing === clip.id || (turn === 0 && sending.preparing);
-  const share = $('share'), linked = !!clip.url && !cut && !busy;
+  const share = $('share'), linked = !!clip.url && !changed && !busy;
   share.classList.toggle('busy', busy);
   share.classList.toggle('linked', linked);
   share.querySelector('i').style.width = busy ? `${percentDone}%` : 0;
   const long = trimOut - trimIn > LONGEST_SHARE;
-  share.querySelector('span').textContent = turn > 0 || (turn === 0 && sending.waiting) ? 'Waiting to share' : busy ? `${readying ? 'Preparing' : 'Sharing'}${percentDone > 0 ? `, ${percentDone}%` : ''}` : linked ? 'Copy link' : long ? 'Trim to share' : cut ? 'Trim and share' : 'Share';
+  share.querySelector('span').textContent = turn > 0 || (turn === 0 && sending.waiting) ? 'Waiting to share' : busy ? `${readying ? 'Preparing' : 'Sharing'}${percentDone > 0 ? `, ${percentDone}%` : ''}` : linked ? 'Copy link' : long ? 'Trim to share' : cut ? 'Trim and share' : changed ? 'Save and share' : 'Share';
   share.disabled = busy || !clip.duration || (long && !linked);
   share.title = long && !linked ? 'Trim this to 10 minutes or less to share it' : '';
-  $('save').disabled = !cut || !clip.duration;
+  $('save').disabled = !changed || !clip.duration;
+  $('save').textContent = changed && !cut ? 'Save copy' : 'Save trim';
   const site = matchSite(clip), match = $('match');
   match.hidden = !site;
   if (site) {
@@ -1085,19 +1541,23 @@ function paintActions() {
   if (justCopied) share.querySelector('span').textContent = 'Link copied';
 }
 
-async function trim() {
+const changed = () => trimmed() || mixed();
+let mixing = null; // the words on the button you pressed, while a new mix is being made
+async function trim(which) {
   $('save').disabled = $('share').disabled = true;
-  try { return await call(`/trim/${clip.id}`, { start: trimIn, end: trimOut }); }
-  catch (e) { fail(e); paintActions(); return null; }
+  if (mixed()) mixing = which === 'share' ? $('share').querySelector('span') : $('save');
+  try { return await call(`/trim/${clip.id}`, { start: trimIn, end: trimOut, levels: mixed() ? levels : null }); }
+  catch (e) { fail(e); return null; }
+  finally { mixing = null; paintActions(); }
 }
 $('save').onclick = async () => {
-  const saved = await trim();
+  const what = trimmed() ? 'Trim' : 'Copy', saved = await trim('save');
   if (!saved) return;
   await refresh(saved.id);
-  say('Trim saved. The original is still here.');
+  say(`${what} saved. The original is still here.`);
 };
 $('share').onclick = async () => {
-  if (clip.url && !trimmed()) { copy(clip.id, clip.url, 'Link copied.'); return; }
+  if (clip.url && !changed()) { copy(clip.id, clip.url, 'Link copied.'); return; }
   let id = clip.id;
   if (!connected && (!await ready() || clip?.id !== id)) return;
   const title = $('title').value, part = trimOut - trimIn, mb = clip.bytes / 1e6 * part / length();
@@ -1106,8 +1566,8 @@ $('share').onclick = async () => {
     const why = `It's ${now(brief(part))} long and uploads about ${now(size(mb))}. For a smaller upload, trim it first.`;
     if (!await sure(`Share ${what}?`, why, 'Share', false) || clip?.id !== id) return;
   }
-  if (trimmed()) {
-    const saved = await trim();
+  if (changed()) {
+    const saved = await trim('share');
     if (!saved) return;
     id = saved.id;
     titles.set(id, title);
@@ -1193,7 +1653,15 @@ $('set-out').onclick = () => setOut((frameAt(video.currentTime) + 1) * frame());
 $('reset').onclick = () => { setTrim(0, length()); if (wide) view(...wide); wide = null; };
 
 addEventListener('keydown', e => {
-  if (!clip || inSettings() || asking() || e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input:not([type=range]), #filters button')) return;
+  if (inSettings() || asking() || e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input:not([type=range]), #filters button')) return;
+  const layout = { g: () => { if (!e.repeat) toggleLibrary(); }, l: () => { if (!e.repeat && !expanded) toggleFold(); } }[e.key.toLowerCase()];
+  if (layout) { e.preventDefault(); layout(); return; }
+  if (expanded) {
+    if (/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key) && !e.shiftKey) { e.preventDefault(); step(e.key); }
+    if (e.key === 'Delete' && !e.repeat && selecting()) $('delete-all').click();
+    return;
+  }
+  if (!clip) return;
   const shown = visible(), at = shown.findIndex(c => c.id === clip.id);
   const stepFrame = () => { video.pause(); seek(middle(moved(video.currentTime, e))); };
   const jump = () => { const playing = !video.paused; seek(moved(video.currentTime, e)); reveal(video.currentTime); if (playing) playOn(); };
@@ -1204,7 +1672,7 @@ addEventListener('keydown', e => {
     ArrowDown: () => { unselect(); if (shown[at + 1]) open(shown[at + 1]); },
     m: () => { if (!e.repeat) { $('mute').click(); wake(); } },
     f: () => { if (!e.repeat) $('full').click(); },
-    Escape: isFull() && leaveFull,
+    Escape: isFull() ? leaveFull : $('levels').matches(':popover-open') && (() => $('levels').hidePopover()),
     b: () => stepMark(e.shiftKey ? -1 : 1), t: trimMark,
     i: () => $('set-in').click(), o: () => $('set-out').click(),
     Home: () => seek(trimIn), End: () => seek(trimOut - frame()),
@@ -1406,12 +1874,14 @@ $('tabs').onkeydown = e => {
 
 /** On the tab you were on, or the one with this setting. */
 async function showSettings(id) {
-  try { options = await call('/settings'); } catch (e) { fail(e); return; }
+  try { options = await call('/settings'); } catch (e) { fail(e); settle(); return; }
+  if (expanded) { expand(false); fromLibrary = true; }
   unselect();
   video.pause();
   leaveFull();
   $('bench').hidden = $('empty').hidden = $('no-match').hidden = true;
   $('settings').hidden = false;
+  settle();
   if (id) showTab($($(id).closest('.page').getAttribute('aria-labelledby')));
   $('open-settings').setAttribute('aria-current', true);
   for (const row of document.querySelectorAll('.clip')) row.setAttribute('aria-current', false);
@@ -1419,10 +1889,12 @@ async function showSettings(id) {
   loadSharing();
   call('/programs').then(paintPrograms, () => {});
 }
+let fromLibrary = false; // where Done goes back to
 function hideSettings() {
   document.querySelector('.pick-menu:popover-open')?.hidePopover();
   stopListening();
   $('settings').hidden = true;
+  fromLibrary = false;
   $('open-settings').setAttribute('aria-current', false);
   $('empty').hidden = clips.length > 0;
   $('bench').hidden = !clip;
@@ -1433,7 +1905,9 @@ function hideSettings() {
 $('open-settings').onclick = () => inSettings() ? leaveSettings() : showSettings();
 $('close-settings').onclick = leaveSettings;
 function leaveSettings() {
+  const back = fromLibrary;
   open(clip && clips.some(c => c.id === clip.id) ? clip : visible()[0] ?? null);
+  if (back) expand(true);
   if (!clips.length) refresh(); // the first screen names your key and games
 }
 
@@ -1882,5 +2356,6 @@ showTab(tabs[0]);
 addEventListener('keydown', e => { if (e.key === 'Escape' && inSettings() && !listening && !asking()) leaveSettings(); });
 
 call('/status').then(s => { paintStatus(s.status); if (s.sharing) paintSending(s.sharing); }, () => {});
+paintLayout();
 await refresh();
 if (startAt === 'settings') showSettings();

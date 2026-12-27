@@ -3,8 +3,9 @@ using System.Runtime.InteropServices;
 namespace BabaClips;
 
 /// <summary>
-/// Makes an H.264 copy of an H.265 clip, or a picture of it, with the FFmpeg libraries that come with OBS. It runs in
-/// a process of its own, because a driver that crashes takes the whole process with it. See <see cref="Playable"/>.
+/// Makes an H.264 copy of an H.265 clip, or a picture of it, or encodes the first frames of a clip anew for
+/// <see cref="Mp4Joiner"/>, or mixes a clip's sound tracks into one, with the FFmpeg libraries that come with OBS. It
+/// runs in a process of its own, because a driver that crashes takes the whole process with it. See <see cref="Playable"/>.
 /// </summary>
 /// <remarks>
 /// The offsets below are FFmpeg 8's (avcodec 62, avformat 62, avutil 60). They only change with those numbers, which are
@@ -14,23 +15,27 @@ internal static unsafe class Converter
 {
     private const string Codec = "avcodec-62", Format = "avformat-62", Util = "avutil-60", Scale = "swscale-9";
     private const int Video = 0, Audio = 1;
-    private const int H264 = 27, Mjpeg = 7;
-    private const int Yuv420 = 0, YuvJpeg = 12;
+    private const int H264 = 27, Mjpeg = 7, Aac = 86018;
+    private const int Yuv420 = 0, YuvJpeg = 12, FloatPlanes = 8;
+    private const int Skip = 48; // for a stream that isn't even read
     private const int Again = -11, End = -0x20464F45;
     private const int SearchChildren = 1, Write = 2, Backward = 1, Bilinear = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Ratio { public int Num, Den; public readonly double Value => Den == 0 ? 0 : (double)Num / Den; }
 
-    /// <param name="args">What to make ("video" or "picture"), the clip, the file to write, and "hardware" or "software".</param>
-    public static int Run(string kind, string source, string target, bool hardware)
+    /// <param name="kind">What to make: "video", "picture", "start" or "mix".</param>
+    /// <param name="how">"hardware" or "software". For a start: how many frames, the number of the decoder settings and the frame rate, with commas. For a mix, see <see cref="Sound.Describe"/>.</param>
+    public static int Run(string kind, string source, string target, string how)
     {
         new Thread(() => { while (Console.In.ReadLine() is not null) { } Environment.Exit(2); }) { IsBackground = true }.Start(); // whoever asked is gone
         try
         {
             av_log_set_level(16); // errors only
             if (kind == "picture") Picture(source, target);
-            else Convert(source, target, hardware);
+            else if (kind == "mix") Mix(source, target, how);
+            else if (kind == "start" && how.Split(',').Select(int.Parse).ToArray() is [var frames, var number, var fps]) Start(source, target, frames, number, fps);
+            else Convert(source, target, how == "hardware");
             return 0;
         }
         catch (Exception ex) when (ex is IOException or DllNotFoundException or EntryPointNotFoundException)
@@ -174,6 +179,230 @@ internal static unsafe class Converter
         throw new IOException("No H.264 encoder works.");
     }
 
+    // ---- the first frames of a clip ------------------------------------------
+
+    /// <summary>
+    /// The first frames you see, as one piece that needs nothing before or after it. Always on the CPU: it's under a second
+    /// of video, and only x264 can give the decoder settings another number. The times in the file mean nothing.
+    /// </summary>
+    private static void Start(string source, string target, int frames, int number, int fps)
+    {
+        nint input = OpenInput(source), file = 0, pb = 0;
+        try
+        {
+            var streams = StreamsOf(input);
+            var video = Check(av_find_best_stream(input, Video, -1, -1, null, 0));
+            var decoder = OpenDecoder(streams[video]);
+            var about = *(nint*)(streams[video] + 16);
+            var rate = new Ratio { Num = fps, Den = 1 };
+            var codec = avcodec_find_encoder_by_name("libx264");
+            if (codec == 0) throw new IOException("No H.264 encoder works.");
+            var encoder = NewEncoder(codec, H264, about, Yuv420, *(int*)(about + 72), *(int*)(about + 76), rate);
+            Set(encoder, "time_base", $"1/{fps}");
+            Set(encoder, "g", $"{fps}");
+            Set(encoder, "bf", "0"); // each frame is shown right after it's decoded
+            Set(encoder, "b", "0");
+            Set(encoder, "flags", "+global_header");
+            Set(encoder, "threads", "0");
+            Set(encoder, "preset", "veryfast");
+            Set(encoder, "profile", "high");
+            Set(encoder, "crf", "16"); // a little better than the clip, so you can't see where it changes
+            Set(encoder, "x264-params", $"sps-id={number}");
+            Check(avcodec_open2(encoder, codec, 0));
+
+            Check(avformat_alloc_output_context2(&file, 0, "mp4", target));
+            var output = file;
+            var made = avformat_new_stream(output, 0);
+            Check(avcodec_parameters_from_context(*(nint*)(made + 16), encoder));
+            *(Ratio*)(made + 32) = new Ratio { Num = 1, Den = fps };
+            Check(avio_open(&pb, target, Write));
+            *(nint*)(output + 32) = pb;
+            Check(avformat_write_header(output, null));
+
+            nint packet = av_packet_alloc(), coded = av_packet_alloc(), frame = av_frame_alloc(), scaler = 0;
+            var done = 0;
+
+            void Encode(nint picture)
+            {
+                Check(avcodec_send_frame(encoder, picture));
+                while (true)
+                {
+                    var result = avcodec_receive_packet(encoder, coded);
+                    if (result is Again or End) return;
+                    Check(result);
+                    *(int*)(coded + 36) = 0;
+                    *(long*)(coded + 64) = 1;
+                    av_packet_rescale_ts(coded, new Ratio { Num = 1, Den = fps }, *(Ratio*)(made + 32));
+                    Check(av_interleaved_write_frame(output, coded));
+                }
+            }
+
+            void Decode(nint data)
+            {
+                if (avcodec_send_packet(decoder, data) is < 0 and not End) return;
+                while (done < frames && avcodec_receive_frame(decoder, frame) >= 0)
+                {
+                    *(int*)(frame + 120) = 0;
+                    var picture = *(int*)(frame + 116) is Yuv420 ? frame : Scaled(frame, *(int*)(frame + 104), *(int*)(frame + 108), Yuv420, ref scaler);
+                    *(long*)(picture + 136) = done++;
+                    Encode(picture);
+                    if (picture != frame) av_frame_free(&picture);
+                    av_frame_unref(frame);
+                }
+            }
+
+            while (done < frames && av_read_frame(input, packet) >= 0)
+            {
+                if (*(int*)(packet + 36) == video) Decode(packet);
+                av_packet_unref(packet);
+            }
+            if (done < frames) Decode(0);
+            if (done < frames) throw new IOException("The start of the clip couldn't be read.");
+            Encode(0);
+            Check(av_write_trailer(output));
+            Check(avio_closep(&pb));
+        }
+        finally { if (pb != 0) avio_closep(&pb); }
+    }
+
+    // ---- the sound -----------------------------------------------------------
+
+    /// <summary>
+    /// Adds up some of the sound tracks, each at its own level, and writes them as one AAC track that is exactly as long as
+    /// the part asked for. The limiter is the one in the page, so it sounds like what you heard there.
+    /// </summary>
+    private static void Mix(string source, string target, string how)
+    {
+        const int block = 1024, room = 1 << 20; // the room is about 20 seconds, for tracks that aren't stored close together
+        var (start, end, levels) = Sound.Parse(how);
+        nint input = OpenInput(source), file = 0, pb = 0;
+        try
+        {
+            var streams = StreamsOf(input);
+            var sounds = Enumerable.Range(0, streams.Length).Where(i => *(int*)*(nint*)(streams[i] + 16) == Audio).ToArray();
+            if (levels.Keys.Any(n => n >= sounds.Length)) throw new IOException("This clip doesn't have those sounds.");
+            var used = levels.Keys.Select(n => sounds[n]).ToArray();
+            var gains = levels.Values.ToArray();
+            for (var i = 0; i < streams.Length; i++)
+                if (!used.Contains(i)) *(int*)(streams[i] + 68) = Skip;
+
+            var rate = *(int*)(*(nint*)(streams[used[0]] + 16) + 152);
+            if (rate <= 0 || used.Any(i => *(int*)(*(nint*)(streams[i] + 16) + 152) != rate)) throw new IOException("The sounds of this clip don't fit together.");
+            // A decoder can leave out the samples before the start by itself, but then gets their times wrong.
+            var decoders = used.Select(i => OpenDecoder(streams[i], ("flags2", "+skip_manual"))).ToArray();
+            var total = (long)Math.Round((end - start) * rate);
+            av_seek_frame(input, used[0], (long)(Math.Max(0, start - 0.5) / (*(Ratio*)(streams[used[0]] + 32)).Value), Backward);
+
+            var about = avcodec_parameters_alloc();
+            *(int*)about = Audio;
+            *(int*)(about + 4) = Aac;
+            *(int*)(about + 44) = FloatPlanes;
+            *(long*)(about + 48) = Engine.AudioKbps * 1000;
+            av_channel_layout_default(about + 128, 2);
+            *(int*)(about + 152) = rate;
+            var codec = avcodec_find_encoder_by_name("aac");
+            if (codec == 0) throw new IOException("No sound encoder works.");
+            var encoder = avcodec_alloc_context3(codec);
+            Check(avcodec_parameters_to_context(encoder, about));
+            Set(encoder, "time_base", $"1/{rate}");
+            Set(encoder, "flags", "+global_header");
+            Check(avcodec_open2(encoder, codec, 0));
+
+            Check(avformat_alloc_output_context2(&file, 0, "mp4", target));
+            var output = file;
+            var made = avformat_new_stream(output, 0);
+            Check(avcodec_parameters_from_context(*(nint*)(made + 16), encoder));
+            *(Ratio*)(made + 32) = new Ratio { Num = 1, Den = rate };
+            Check(avio_open(&pb, target, Write));
+            *(nint*)(output + 32) = pb;
+            Check(avformat_write_header(output, null));
+
+            nint packet = av_packet_alloc(), coded = av_packet_alloc(), frame = av_frame_alloc();
+            float[] left = new float[room], right = new float[room]; // a ring, from done on
+            var reached = new long[used.Length]; // how far each track is
+            long done = 0;
+            var said = -1;
+
+            void Encode(nint sound)
+            {
+                Check(avcodec_send_frame(encoder, sound));
+                while (true)
+                {
+                    var result = avcodec_receive_packet(encoder, coded);
+                    if (result is Again or End) return;
+                    Check(result);
+                    *(int*)(coded + 36) = 0;
+                    av_packet_rescale_ts(coded, new Ratio { Num = 1, Den = rate }, *(Ratio*)(made + 32));
+                    Check(av_interleaved_write_frame(output, coded));
+                }
+            }
+
+            void WriteUntil(long until)
+            {
+                until = Math.Min(until, total);
+                while (done < until && (done + block <= until || until == total))
+                {
+                    var count = (int)Math.Min(block, total - done);
+                    var sound = av_frame_alloc();
+                    *(int*)(sound + 112) = count;
+                    *(int*)(sound + 116) = FloatPlanes;
+                    *(int*)(sound + 180) = rate;
+                    av_channel_layout_default(sound + 384, 2);
+                    Check(av_frame_get_buffer(sound, 0));
+                    *(long*)(sound + 136) = done;
+                    float* toLeft = ((float**)sound)[0], toRight = ((float**)sound)[1];
+                    for (var i = 0; i < count; i++)
+                    {
+                        var at = (done + i) % room;
+                        (toLeft[i], toRight[i]) = (Sound.Limit(left[at]), Sound.Limit(right[at]));
+                        left[at] = right[at] = 0;
+                    }
+                    Encode(sound);
+                    av_frame_free(&sound);
+                    done += count;
+                    var percent = (int)Math.Min(99, done * 100 / total);
+                    if (percent > said) Console.WriteLine(said = percent);
+                }
+            }
+
+            void Decode(int track, nint data)
+            {
+                if (avcodec_send_packet(decoders[track], data) is < 0 and not End) return; // a damaged piece stays silent
+                while (avcodec_receive_frame(decoders[track], frame) >= 0)
+                {
+                    if (*(int*)(frame + 116) != FloatPlanes) throw new IOException("This kind of sound can't be read.");
+                    var count = *(int*)(frame + 112);
+                    var pts = *(long*)(frame + 136);
+                    var from = pts == long.MinValue ? reached[track] : (long)Math.Round((pts * (*(Ratio*)(streams[used[track]] + 32)).Value - start) * rate);
+                    WriteUntil(from + count - room); // only after a long gap in the other tracks
+                    float* fromLeft = ((float**)frame)[0], fromRight = *(int*)(frame + 388) > 1 ? ((float**)frame)[1] : fromLeft;
+                    var gain = gains[track];
+                    for (var i = (int)Math.Clamp(done - from, 0, count); i < count && from + i < total; i++)
+                    {
+                        left[(from + i) % room] += fromLeft[i] * gain;
+                        right[(from + i) % room] += fromRight[i] * gain;
+                    }
+                    reached[track] = from + count;
+                    av_frame_unref(frame);
+                }
+            }
+
+            while (reached.Min() < total && av_read_frame(input, packet) >= 0)
+            {
+                var track = Array.IndexOf(used, *(int*)(packet + 36));
+                if (track >= 0) Decode(track, packet);
+                av_packet_unref(packet);
+                WriteUntil(Math.Min(reached.Min(), total - 1)); // the end waits for every track
+            }
+            for (var track = 0; track < used.Length; track++) Decode(track, 0);
+            WriteUntil(total);
+            Encode(0);
+            Check(av_write_trailer(output));
+            Check(avio_closep(&pb));
+        }
+        finally { if (pb != 0) avio_closep(&pb); }
+    }
+
     // ---- one picture -------------------------------------------------------
 
     /// <summary>A JPEG of a moment a third into the clip, at most 1280 pixels wide.</summary>
@@ -229,14 +458,15 @@ internal static unsafe class Converter
 
     private static nint[] StreamsOf(nint format) => new ReadOnlySpan<nint>((void*)*(nint*)(format + 48), *(int*)(format + 44)).ToArray();
 
-    private static nint OpenDecoder(nint stream)
+    private static nint OpenDecoder(nint stream, params (string, string)[] options)
     {
         var about = *(nint*)(stream + 16);
         var codec = avcodec_find_decoder(*(int*)(about + 4));
-        if (codec == 0) throw new IOException("This kind of video can't be read.");
+        if (codec == 0) throw new IOException("This kind of clip can't be read.");
         var decoder = avcodec_alloc_context3(codec);
         Check(avcodec_parameters_to_context(decoder, about));
         Set(decoder, "threads", "0");
+        foreach (var (option, value) in options) Set(decoder, option, value);
         Check(avcodec_open2(decoder, codec, 0));
         return decoder;
     }
@@ -286,6 +516,7 @@ internal static unsafe class Converter
     [DllImport(Util)] private static extern int av_strerror(int error, byte* text, nint size);
     [DllImport(Util)] private static extern int av_opt_set(nint target, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string value, int flags);
     [DllImport(Util)] private static extern int av_dict_set(nint* dictionary, [MarshalAs(UnmanagedType.LPUTF8Str)] string key, [MarshalAs(UnmanagedType.LPUTF8Str)] string value, int flags);
+    [DllImport(Util)] private static extern void av_channel_layout_default(nint layout, int channels);
     [DllImport(Util)] private static extern nint av_frame_alloc();
     [DllImport(Util)] private static extern int av_frame_get_buffer(nint frame, int align);
     [DllImport(Util)] private static extern void av_frame_unref(nint frame);

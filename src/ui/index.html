@@ -17,28 +17,36 @@
   <i data-does="resize top"></i><i data-does="resize left"></i><i data-does="resize right"></i>
 </header>
 <nav id="shelf" aria-label="Clips">
-  <div id="status" hidden>
-    <i></i>
-    <div role="status"><b></b> <time aria-hidden="true"></time><span></span></div>
-    <button></button>
-  </div>
-  <div id="filters" hidden>
-    <button id="game" popovertarget="game-menu"></button>
-    <button id="kind" popovertarget="kind-menu"></button>
-    <div id="search" role="search">
-      <button id="open-search" aria-label="Search clips" title="Search (Ctrl+F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.5a6 6 0 1012 0a6 6 0 10-12 0M15 15l5 5"/></svg></button>
-      <div>
-        <input id="find" placeholder="Search clips" title="Title, character, game or date" aria-label="Search clips by title, character, game or date" autocomplete="off" spellcheck="false">
-        <p><small role="status"></small></p>
-      </div>
-      <button id="close-search" aria-label="Close search" title="Close (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div id="above">
+    <div id="top">
+      <h2>Clips<small></small></h2>
+      <button id="open-settings" class="plain" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.2 2h3.6l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.8 3.1-2 1.8a7.6 7.6 0 010 2l2 1.8-1.8 3.1-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.6l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.8-3.1 2-1.8a7.6 7.6 0 010-2l-2-1.8 1.8-3.1 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 7.5a3 3 0 100 6 3 3 0 000-6z" transform="translate(0 1.5)"/></svg>
+        <span>Settings</span>
+      </button>
+      <button id="expand" class="plain"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="tiles" d="M4 4.5h6.5V11H4zM13.5 4.5H20V11h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z"/><path class="player" d="M3.5 5h17v14h-17zM10 9l5 3-5 3z"/></svg><span class="tiles">Library</span><span class="player">Player</span></button>
+      <button id="fold" class="plain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17v14h-17zM9 5v14"/><path class="hides" d="M16.5 9.5L14 12l2.5 2.5"/><path class="shows" d="M14 9.5l2.5 2.5-2.5 2.5"/></svg></button>
+      <p role="status" hidden><b></b><small></small></p>
+      <button id="unselect" class="plain" hidden title="Clear the selection (Esc)">Clear<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-  </div>
-  <div id="batch" role="group" aria-label="Selected clips" hidden>
-    <p role="status"><b></b><small></small></p>
-    <button id="share-all"></button>
-    <button id="delete-all">Delete</button>
-    <button id="unselect" class="plain" aria-label="Clear the selection" title="Clear the selection (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div id="filters" hidden>
+      <button id="game" popovertarget="game-menu"></button>
+      <button id="kind" popovertarget="kind-menu"></button>
+      <div id="search" role="search">
+        <button id="open-search" aria-label="Search clips" title="Search (Ctrl+F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.5a6 6 0 1012 0a6 6 0 10-12 0M15 15l5 5"/></svg></button>
+        <div>
+          <input id="find" placeholder="Search clips" title="Title, character, game or date" aria-label="Search clips by title, character, game or date" autocomplete="off" spellcheck="false">
+          <p><small role="status"></small></p>
+          <small aria-hidden="true">Title, character, game or date</small>
+        </div>
+        <button id="close-search" aria-label="Close search" title="Close (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+    <div id="batch" role="group" aria-label="Selected clips" hidden>
+      <button id="share-all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 7.5L12 3.5l4 4M5 12v7h14v-7"/></svg><span></span></button>
+      <button id="combine" title="Combine into one video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 7h19v10h-19zM8.8 7v10M15.2 7v10"/></svg><span>Combine</span></button>
+      <button id="delete-all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"/></svg><span>Delete</span></button>
+    </div>
   </div>
   <div id="game-menu" class="menu" popover role="group" aria-label="Game">
     <label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.5a6 6 0 1012 0a6 6 0 10-12 0M15 15l5 5"/></svg><input id="find-game" placeholder="Find a game" aria-label="Find a game" autocomplete="off" spellcheck="false"></label>
@@ -50,10 +58,11 @@
   <div id="no-hits" hidden><p></p><button></button></div>
   <div id="sending" hidden><i></i><span></span><button>Stop</button></div>
   <button id="update" hidden></button>
-  <button id="open-settings" class="plain">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.2 2h3.6l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.8 3.1-2 1.8a7.6 7.6 0 010 2l2 1.8-1.8 3.1-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.6l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.8-3.1 2-1.8a7.6 7.6 0 010-2l-2-1.8 1.8-3.1 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 7.5a3 3 0 100 6 3 3 0 000-6z" transform="translate(0 1.5)"/></svg>
-    Settings
-  </button>
+  <div id="status" hidden>
+    <i></i>
+    <div role="status"><b></b> <time aria-hidden="true"></time><span></span></div>
+    <button></button>
+  </div>
 </nav>
 
 <main id="bench" hidden>
@@ -118,6 +127,11 @@
       <button id="trim-mark">Trim around it</button>
     </div>
     <div id="keepers">
+      <button id="sound" class="plain" popovertarget="levels" aria-label="Sound" title="Change how loud each sound is" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v9M6 17v3M12 4v3M12 11v9M18 4v9M18 17v3M3.5 15h5M9.5 9h5M15.5 15h5"/></svg><span>Sound</span></button>
+      <div id="levels" popover="manual" role="group" aria-label="How loud each sound is">
+        <div></div>
+        <p>Only for this clip <button>Reset</button></p>
+      </div>
       <button id="save">Save trim</button>
       <button id="share" class="main"><i></i><span>Share</span></button>
     </div>
@@ -397,6 +411,14 @@
     <label class="tick" id="take-out"><input type="checkbox"><span></span></label>
   </div>
   <form method="dialog"><button value="no" autofocus>Cancel</button><button value="other"></button><button value="yes" class="danger"></button></form>
+</dialog>
+<dialog id="join" aria-labelledby="join-title">
+  <h2 id="join-title">Combine into one video</h2>
+  <p>Drag the clips into order, or click one and use the up and down arrows. The originals stay as they are.</p>
+  <ol></ol>
+  <strong role="status"></strong>
+  <p id="join-problem" role="alert" hidden></p>
+  <div><button>Cancel</button><button class="main">Combine</button></div>
 </dialog>
 <dialog id="request" aria-labelledby="request-title">
   <form>

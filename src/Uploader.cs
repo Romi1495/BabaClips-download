@@ -33,8 +33,10 @@ public sealed class Uploader(AwsAccount account, Settings settings)
         if (info is { Hevc: true }) thumbnail ??= await Playable.PictureAsync(path);
         await using var upload = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None,
             1 << 17, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-        await using (var original = File.OpenRead(video))
-            await Mp4.CopyForWebAsync(original, upload, cancel);
+        if (Mp4.Read(video) is { Sounds.Length: > 1 }) await Mp4Cutter.CopyWithMixAsync(video, upload, cancel);
+        else
+            await using (var original = File.OpenRead(video))
+                await Mp4.CopyForWebAsync(original, upload, cancel);
         upload.Position = 0;
 
         var stored = await aws.TotalBytesAsync(account.CountedPrefix, cancel);
@@ -196,7 +198,8 @@ public static class UploadHistory
 
 /// <param name="Hevc">H.265, which not every browser plays. We record H.264, but clips from Medal can be either.</param>
 /// <param name="Frame">How long one frame shows, in seconds, or null if the file doesn't say.</param>
-public sealed record Mp4Info(double Seconds, int Width, int Height, bool Hevc = false, double? Frame = null);
+/// <param name="Sounds">What the recorder called each sound track, such as "Game". Empty for a track without a name.</param>
+public sealed record Mp4Info(double Seconds, int Width, int Height, bool Hevc, double? Frame, string[] Sounds);
 
 /// <summary>The little MP4 handling we need, without a media library.</summary>
 internal static class Mp4
@@ -214,7 +217,8 @@ internal static class Mp4
             double seconds = 0;
             double? frame = null;
             uint ticks = 0; // per second, in the track being read
-            var (hevc, video) = (false, false);
+            var (hevc, video, sound) = (false, false, false); // the last two are about the track being read
+            var sounds = new List<string>();
             (int Width, int Height) size = default;
             void Walk(long pos, long end)
             {
@@ -227,7 +231,12 @@ internal static class Mp4
                     if (length < 8) return;
                     switch (Encoding.ASCII.GetString(head[4..]))
                     {
-                        case "trak" or "mdia" or "minf" or "stbl":
+                        case "trak":
+                            Walk(pos + 8, pos + length);
+                            sound = false;
+                            break;
+                        case "mdia" or "minf" or "stbl":
+                        case "udta" when sound:
                             Walk(pos + 8, pos + length);
                             break;
                         case "mvhd":
@@ -243,7 +252,9 @@ internal static class Mp4
                             break;
                         case "hdlr":
                             file.ReadExactly(body[..12]);
-                            video = Encoding.ASCII.GetString(body[8..12]) == "vide";
+                            var kind = Encoding.ASCII.GetString(body[8..12]);
+                            video = kind == "vide";
+                            if (kind == "soun") { sound = true; sounds.Add(""); }
                             break;
                         case "stts" when video && frame is null && ticks > 0 && length is >= 16 and < 16 << 20:
                             var times = new byte[length - 8];
@@ -253,6 +264,11 @@ internal static class Mp4
                         case "stsd" when length >= 40:
                             file.ReadExactly(body);
                             hevc |= Encoding.ASCII.GetString(body[12..16]) is "hvc1" or "hev1";
+                            break;
+                        case "name" when sound && length is > 8 and < 256:
+                            var name = new byte[length - 8];
+                            file.ReadExactly(name);
+                            sounds[^1] = Encoding.UTF8.GetString(name).Trim('\0');
                             break;
                         case "tkhd" when size.Width == 0: // audio tracks have no size
                             file.Position = pos + length - 8;
@@ -264,7 +280,7 @@ internal static class Mp4
                 }
             }
             Walk(moov.Start + 8, moov.Start + moov.Size);
-            return seconds > 0 && size.Width > 0 ? new Mp4Info(seconds, size.Width, size.Height, hevc, frame) : null;
+            return seconds > 0 && size.Width > 0 ? new Mp4Info(seconds, size.Width, size.Height, hevc, frame, [.. sounds]) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }

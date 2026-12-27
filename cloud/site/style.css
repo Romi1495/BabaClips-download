@@ -135,9 +135,10 @@ a { color: var(--accent) }
 .dot { width: 1rem; height: 1rem; border-radius: 50%; background: #e0616e; box-shadow: 0 0 0 .375rem #e0616e40 }
 .home kbd { display: grid; place-items: center; width: 3.25rem; height: 3.25rem; border-radius: 10px; background: #ebcb8b; color: #242933; font: 700 1.75rem system-ui, sans-serif; box-shadow: 0 .3125rem 0 #a98a4c }
 
-.whole { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: clamp(2rem, 5vw, 4.5rem) }
-.whole p { margin-top: 1rem; color: var(--quiet) }
-.whole h2 { color: #d3b3cf }
+/* With .home in front, because the clip page's player is .whole too, in fullscreen */
+.home .whole { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: clamp(2rem, 5vw, 4.5rem) }
+.home .whole p { margin-top: 1rem; color: var(--quiet) }
+.home .whole h2 { color: #d3b3cf }
 
 .install { max-width: 44rem; margin: 0 auto; padding: clamp(4rem, 9vw, 7rem) 0 }
 .install ol { margin: 1.25rem 0; padding-left: 1.5rem }
@@ -149,7 +150,7 @@ a { color: var(--accent) }
 .home footer p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 2rem }
 
 @media (max-width: 48rem) {
-  .home ul, .whole { grid-template-columns: minmax(0, 1fr) }
+  .home ul, .home .whole { grid-template-columns: minmax(0, 1fr) }
   .home ul { gap: 2.75rem }
   .home header { background-size: auto, auto 62rem }
 }
