@@ -17,7 +17,7 @@ skipped that:
 2. Choose "Choose key file" and pick the file.
 3. Delete the file. BabaClips keeps its own copy, encrypted for your Windows account.
 
-You can have 10 GB of clips online at a time. Settings shows how much you use. "Remove link" on a clip makes room. Anyone with a link can
+You can have 10 GB of clips online at a time. Settings shows how much you use. "Unshare" on a clip makes room. Anyone with a link can
 watch that clip.
 
 

@@ -4,6 +4,8 @@
     {{title}} {{date}} {{game}} {{id}} {{domain}} {{width}} {{height}}
     {{video}}  address of the video
     {{image}}  address of the thumbnail. A line that uses it is left out if a clip has none.
+    {{match}}  address of the match, with {{match_site}} and {{match_icon}}. Also left out. Older versions of BabaClips don't know it and
+               keep the line as it is, so the button stays hidden until the script below has seen a real address.
 -->
 <html lang="en">
 <head>
@@ -11,7 +13,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{{title}}</title>
-<link rel="icon" href="/icon.svg">
+<link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="/style.css">
 
 <!-- What Discord and other apps show when you paste the link -->
@@ -31,7 +33,7 @@
 <body class="watch">
 <canvas class="glow" width="192" height="108" aria-hidden="true"></canvas>
 <header>
-  <a href="/"><img src="/icon.svg" alt="" width="28" height="28">BabaClips</a>
+  <a href="/"><img src="/icon.png" alt="" width="28" height="28">BabaClips</a>
 </header>
 <main class="clip" style="--w: {{width}}; --h: {{height}}">
   <div class="screen">
@@ -60,22 +62,27 @@
       <h1>{{title}}</h1>
       <p><span class="game">{{game}}</span><time>{{date}}</time></p>
     </div>
-    <button class="copy" data-link="https://{{domain}}/{{id}}">Copy link</button>
+    <div class="actions">
+      <a class="match" href="{{match}}" target="_blank" rel="noreferrer" hidden><img src="/images/{{match_icon}}.png" alt="" width="20" height="20" loading="lazy">Match on {{match_site}}</a>
+      <button class="copy" data-link="https://{{domain}}/{{id}}">Copy link</button>
+    </div>
   </div>
 </main>
 <script>
 {
   const $ = selector => document.querySelector(selector);
-  const video = $('video'), sound = $('.sound'), copy = $('.copy'), game = $('.game');
+  const video = $('video'), sound = $('.sound'), copy = $('.copy'), game = $('.game'), match = $('.match');
 
   // Most clips are called "<game> clip", so don't say the game twice.
   if (!game.textContent || $('h1').textContent.includes(game.textContent)) game.remove();
+
+  if (match?.getAttribute('href').startsWith('https://')) match.hidden = false;
 
   // Browsers often refuse to start a video with sound. Then start it muted, with a button for the sound.
   video.play().catch(error => {
     if (error.name !== 'NotAllowedError') return;
     video.muted = true;
-    video.play().then(() => sound.hidden = !video.muted, () => video.muted = false);
+    video.play().then(() => { sound.hidden = !video.muted; wake(); }, () => video.muted = false); // a slow clip can start after the controls have gone
   });
   sound.onclick = () => { video.muted = false; video.currentTime = 0; video.play(); };
   video.addEventListener('volumechange', () => { if (!video.muted) sound.hidden = true; });
@@ -105,8 +112,9 @@
   const time = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const own = on => { video.controls = !on; bar.hidden = !on; paintPlay(); };
 
-  // They fade out while the clip plays and nobody touches anything.
+  // They fade out while the clip plays and nobody touches anything. The button for the sound goes with them, for good.
   let resting = 0, touch = false, wasIdle = false, dragging = false, resume = false;
+  const rest = () => { player.classList.add('idle'); if (!sound.hidden) sound.classList.add('gone'); };
   const wake = (after = 2500) => {
     player.classList.remove('idle');
     clearTimeout(resting);
@@ -114,7 +122,7 @@
       if (video.paused) return;
       if (dragging || !touch && bar.matches(':hover')) return wake();
       openVolume(false);
-      player.classList.add('idle');
+      rest();
     }, after);
   };
   player.addEventListener('pointerdown', e => {
@@ -139,7 +147,7 @@
   video.onclick = () => {
     if (video.controls) return;
     if (!touch || video.paused) toggle();
-    else if (!wasIdle) player.classList.add('idle'); // on a phone, a tap shows or hides the controls
+    else if (!wasIdle) rest(); // on a phone, a tap shows or hides the controls
   };
   video.ondblclick = () => { if (!touch && !video.controls) full.click(); };
   video.addEventListener('play', () => { paintPlay(); wake(); follow(); });

@@ -9,6 +9,7 @@ let trimIn = 0, trimOut = 0, from = 0, to = 0; // trim, and the part of the clip
 let uploading = new Map(); // id -> percent
 let preparing = ''; // the clip whose upload waits for a copy that every browser plays
 const titles = new Map(); // typed but not saved yet
+let nameBefore = null; // what the clip in the player was called when you came to it
 
 // ---- title bar -------------------------------------------------------------
 
@@ -50,6 +51,7 @@ events.onmessage = e => {
   const m = JSON.parse(e.data);
   if (m.type === 'clips') { refresh(); if (inSettings()) call('/settings').then(o => { options.storage = o.storage; paintStorage(); }, () => {}); }
   if (m.type === 'settings') showSettings();
+  if (m.type === 'icons') { icons = new Set(m.icons); paintFilters(); if (inSettings()) paintGames(); }
   if (m.type === 'status') paintStatus(m.status);
   if (m.type === 'move') {
     if (!m.move && options?.move) say('Your clips are in the new folder now');
@@ -71,7 +73,7 @@ events.onmessage = e => {
     if (m.ready) { $('making').hidden = true; video.src = media('playable', clip.id); paintFilm(); }
     else sayMaking(m.problem ?? `Getting the picture ready, ${m.percent}%`);
   }
-  if (m.type === 'mixing' && mixing) mixing.textContent = `Saving, ${m.percent}%`;
+  if (m.type === 'mixing' && mixing) $('save').textContent = `Saving, ${m.percent}%`;
   if (m.type === 'combining' && joining) $('join').querySelector('.main').textContent = `Combining, ${m.percent}%`;
   if (m.type === 'sharing') { paintSending(m.sharing); if (!m.sharing) sharedAll(m); }
   if (m.type === 'failed') { uploading.delete(m.id); paintActions(); fail(m.message, 'POST upload'); }
@@ -92,7 +94,8 @@ async function refresh(select) {
   let data;
   try { data = await call('/clips'); } catch (e) { fail(e); return; }
   clips = data.clips;
-  ({ connected, clipSeconds, bookmarking } = data);
+  icons = new Set(data.icons);
+  ({ connected, clipSeconds, bookmarking, showGameEvents: showEvents } = data);
   if (!clips.length) { expand(false); paintStart(data); }
   $('expand').disabled = !clips.length;
   const asked = clips.find(c => c.id === select);
@@ -105,9 +108,9 @@ async function refresh(select) {
   if (wanted?.id !== clip?.id || !clip) { open(wanted); settle(!!asked); } // back from a new trim is the clip it came from
   else {
     clip = wanted;
-    if (clip && document.activeElement !== $('title')) $('title').value = titleOf(clip);
+    if (clip) paintTitle();
     paintActions();
-    if (clip && !onDeepLol.has(clip.id)) askDeepLol(clip); // its match may only just be known
+    loadEvents(clip);
   }
 }
 /** What you see until there's a clip. */
@@ -158,7 +161,11 @@ function paintShelf() {
   let day = '';
   for (const c of clips.filter(c => matches(c))) { // the search hides rows in sift()
     const label = dayOf(new Date(c.saved));
-    if (label !== day) list.append(make('h2', { textContent: day = label }));
+    if (label !== day) {
+      const heading = make('h2', { textContent: day = label });
+      heading.dataset.day = c.saved;
+      list.append(heading);
+    }
     const still = make('span', { className: 'still' });
     const image = loaded.get(c.id) ?? make('img', { alt: '' });
     image.onerror = () => image.remove();
@@ -187,7 +194,7 @@ function paintShelf() {
     }
     if (c.kind === 'session' && c.bookmarks.length) {
       const marks = make('span', { className: 'marks', textContent: c.bookmarks.length, title: count(c.bookmarks.length, 'bookmark') });
-      marks.prepend(line(PAW));
+      marks.prepend(line(RIBBON));
       kinds.append(marks);
     }
     if (c.url) kinds.append(make('em', { className: 'shared', textContent: 'Shared' }));
@@ -224,7 +231,9 @@ $('show-all').onclick = () => { filter.game = filter.kind = ''; closeSearch(); p
 
 /** Puts a clip in the player. In the library, where the player rests, it's only the one you go back to. */
 function open(next) {
+  $('title').blur(); // what you typed belongs to the clip before
   clip = next;
+  keepName();
   if (failedTask === 'play') hideProblem();
   hideSettings();
   for (const row of document.querySelectorAll('.clip')) row.setAttribute('aria-current', row.dataset.id === clip?.id);
@@ -236,9 +245,8 @@ function open(next) {
 
   const readable = !!clip.duration;
   $('unplayable').hidden = readable;
-  $('glow').hidden = !readable;
   if (readable) { $('screen').style.setProperty('--w', clip.width); $('screen').style.setProperty('--h', clip.height); }
-  for (const id of ['player', 'heading', 'strip', 'save', 'share']) $(id).hidden = !readable;
+  for (const id of ['player', 'name', 'tools', 'strip', 'lane']) $(id).hidden = !readable;
   filmJob++;
   film.width = film.width; // clear the last clip's frames
   $('making').hidden = true;
@@ -246,15 +254,15 @@ function open(next) {
   if (readable && !playsAsIs(clip)) prepare(clip);
   from = 0; to = clip.duration || 1;
   trimIn = 0; trimOut = to;
-  mark = -1; wide = null;
+  mark = null; wide = null;
+  happened = { id: '', events: [] };
   drawMarks();
+  loadEvents(clip);
   drawLevels();
-  $('title').value = titleOf(clip);
-  $('title').placeholder = `Name this ${clip.kind === 'session' ? 'recording' : 'clip'}`;
+  paintTitle();
   paintTrim();
   paintFilm();
   wake();
-  askDeepLol(clip);
 }
 
 // What players call them, for the small tag in the list. Other games show their whole name, cut off if it's long.
@@ -270,8 +278,9 @@ function colorOf(game) {
 
 // ---- filters ---------------------------------------------------------------
 
-// Drawn for BabaClips, not the games' own artwork. Other games get their initials.
-const ALL = 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z';
+const PAD = 'M7.5 6.5h9a5 5 0 014.9 4.1l.9 4.9a2.5 2.5 0 01-4.4 2L15.8 15H8.2l-2.1 2.5a2.5 2.5 0 01-4.4-2l.9-4.9a5 5 0 014.9-4.1zM8 9.2v3.4M6.3 10.9h3.4M15 12h.01M17.6 9.8h.01'; // a controller
+const CLAPPER = 'M3.5 10.5h17v9.5h-17zM3.5 10.5l-.9-3.6L18.9 2.8l.9 3.6zM8 5.6l2.6 3.1M13.2 4.3l2.6 3.1'; // as on the popup
+// Shown until a game's own icon is here, and without internet. Drawn for BabaClips. Other games get their initials.
 const gameSymbols = {
   'League of Legends': 'M5 4l10 10M19 4L9 14M5 14l5 5M19 14l-5 5M7.5 16.5L5 19M16.5 16.5L19 19',
   Deadlock: 'M7.5 16V5h9v11M3.5 16.5c5 2.6 12 2.6 17 0M7.5 12.5h9',
@@ -283,8 +292,8 @@ const gameSymbols = {
 const JOINED = 'M2.5 7h19v10h-19zM8.8 7v10M15.2 7v10';
 // The colours are the ones of the tags in the list.
 const types = {
-  '': { name: 'All types', short: 'All types', color: 'var(--ink)', symbol: ALL },
-  session: { name: 'Full recordings', short: 'Full', color: 'var(--session)', symbol: 'M3.5 5.5h17v13h-17zM7.5 5.5v13M16.5 5.5v13M3.5 9.8h4M3.5 14.2h4M16.5 9.8h4M16.5 14.2h4' },
+  '': { name: 'All types', short: 'All types', color: 'var(--ink)', symbol: CLAPPER },
+  session: { name: 'Full recordings', short: 'Recordings', color: 'var(--session)', symbol: 'M3.5 5.5h17v13h-17zM7.5 5.5v13M16.5 5.5v13M3.5 9.8h4M3.5 14.2h4M16.5 9.8h4M16.5 14.2h4' },
   clip: { name: 'Clips', short: 'Clips', color: 'var(--play)', symbol: 'M3.5 6h12v12h-12zM15.5 10.5l5-3v9l-5-3' },
   trim: { name: 'Trimmed clips', short: 'Trimmed', color: 'var(--trim)', symbol: 'M3.5 6.5a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M3.5 17.5a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M8.2 8L20 17M8.2 16L20 7' },
   combined: { name: 'Combined clips', short: 'Combined', color: 'var(--combined)', symbol: JOINED },
@@ -300,10 +309,17 @@ function line(path) {
   return svg;
 }
 const initials = game => (game.replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu) ?? ['?']).slice(0, 2).map(word => [...word][0].toUpperCase()).join('');
+let icons = new Set(); // the games whose own icon BabaClips has
 function gameBadge(game) {
   const badge = make('i', { className: game ? 'badge' : 'badge all' });
+  if (icons.has(game)) {
+    badge.classList.add('art');
+    badge.ariaHidden = true;
+    badge.append(make('img', { alt: '', src: media('icon', encodeURIComponent(game)) }));
+    return badge;
+  }
   if (game) badge.style.setProperty('--tone', colorOf(game));
-  const symbol = game ? gameSymbols[game] : ALL;
+  const symbol = game ? gameSymbols[game] : PAD;
   badge.ariaHidden = true;
   badge.append(symbol ? line(symbol) : initials(game));
   return badge;
@@ -319,20 +335,23 @@ function kindBadge(kind) {
 const countWith = change => clips.filter(c => matches(c, { ...filter, ...change }) && found(c)).length;
 
 function paintFilters() {
-  $('top').querySelector('h2 small').textContent = clips.length ? clips.length.toLocaleString() : '';
   $('filters').hidden = !clips.length || selecting();
-  const games = new Set(clips.map(c => c.game)).size, { game, kind } = filter, n = countWith({});
-  const shown = kind ? count(n, kind === 'session' ? 'recording' : 'clip') : `${n} ${query.length ? 'found' : 'in all'}`; // "Clips" is one of the types
-  const paint = (id, badge, name, detail, title, tone) => {
+  const { game, kind } = filter, n = countWith({});
+  const games = new Set(clips.filter(c => matches(c, { ...filter, game: '' }) && found(c)).map(c => c.game)).size;
+  const paint = (id, badge, name, title, tone, number = n, of = kind === 'session' ? 'recording' : 'clip') => {
     const text = make('span', {});
-    text.append(make('b', { textContent: name }), make('small', { textContent: detail }));
+    const label = make('b', { textContent: name.replace(/^All /, '') });
+    if (name.startsWith('All ')) label.prepend(make('span', { className: 'every', textContent: 'All ' }));
+    text.append(label, make('small', { textContent: number.toLocaleString() })); // both numbers follow the filters and the search
     $(id).replaceChildren(badge, text, line(DOWN));
-    $(id).title = title;
+    $(id).title = `${title}, ${count(number, of)}`;
     $(id).classList.toggle('picked', !!tone);
     $(id).style.setProperty('--tone', tone);
   };
-  paint('game', gameBadge(game), game ? shortNames[game] ?? game : 'All games', game ? shown : count(games, 'game'), game, game && colorOf(game));
-  paint('kind', kindBadge(kind), types[kind].short, shown, kind && types[kind].name, kind && types[kind].color);
+  if (game) paint('game', gameBadge(game), shortNames[game] ?? game, game, colorOf(game));
+  else paint('game', gameBadge(''), 'All games', 'All games', '', games, 'game');
+  paint('kind', kindBadge(kind), types[kind].short, types[kind].name, kind && types[kind].color);
+  $('kind').classList.toggle('long', kind === 'session'); // gives up its icon where there's little room
 }
 
 function filterRow(which, value, badge, name, tone) {
@@ -356,7 +375,7 @@ function menuRow(name, current, pick) {
   row.onclick = () => { row.closest('.menu').hidePopover(); pick(); };
   return row;
 }
-const PAW = 'M1.7 11a2.3 3 0 104.6 0a2.3 3 0 10-4.6 0zM6.7 5.5a2.3 3 0 104.6 0a2.3 3 0 10-4.6 0zM12.7 5.5a2.3 3 0 104.6 0a2.3 3 0 10-4.6 0zM17.7 11a2.3 3 0 104.6 0a2.3 3 0 10-4.6 0zM12 11.5c3.5 0 6.5 4 6.5 6.8 0 2.4-2 3.200-3.6 2.9-1-.2-1.9-.5-2.9-.5s-1.9.3-2.9.5c-1.6.3-3.6-.5-3.6-2.9 0-2.800 3-6.8 6.5-6.8z'; // a bookmark
+const RIBBON = 'M6 2.5h12v19l-6-4.7-6 4.7z'; // a bookmark
 const CHECK = 'M5 12.5l4.5 4.5L19 7.5', DOWN = 'M6 9l6 6 6-6';
 
 function paintGameMenu() {
@@ -421,8 +440,8 @@ for (const which of ['game', 'kind']) hangMenu($(which), $(`${which}-menu`), () 
 
 // ---- search ----------------------------------------------------------------
 
-// In a wide list the field is always there. Otherwise the magnifying glass grows into one that covers the two filters, which
-// still count, so it names the ones that are on. Closing it clears it, so a search can't be left on unseen.
+// A magnifying glass that grows into a field. In a wide list the two filters make room for it. In others it covers them, and
+// because they still count, it names the ones that are on. Closing it clears it, so a search can't be left on unseen.
 let query = [];
 const plain = text => text.normalize('NFD').replace(/[\u0300-\u036f'’.]/g, '').toLowerCase(); // kaisa finds Kai'Sa
 
@@ -468,6 +487,48 @@ function found(c) {
 let folded = false, expanded = false;
 let unopened = false; // the player doesn't have the current clip yet, because it was picked while the library was open
 let place = 0; // how far the library was scrolled
+// What floats over the clips gets as much empty space below the last of them, and is as wide as they are, without the scroll bar.
+const roomBelow = new ResizeObserver(() => {
+  $('shelf').style.setProperty('--below', `${$('floating').offsetHeight}px`);
+  $('shelf').style.setProperty('--scrollbar', `${$('list').offsetWidth - $('list').clientWidth}px`);
+  days = null;
+});
+roomBelow.observe($('floating'));
+roomBelow.observe($('list'));
+
+// The date at the top of the clips, while you move through them quickly: at once when you drag the scroll bar, and with the wheel
+// once you pass a whole screen of clips within a second. Only you scrolling counts, not the page moving to a clip.
+let days = null; // where each day starts. Measured when a scroll starts, so nothing has to be measured while it goes on
+let dragging = false, wheeled = -Infinity, run = null, dateTimer = 0, dated = '';
+$('list').addEventListener('pointerdown', e => { dragging = e.target === $('list') && e.offsetX >= $('list').clientWidth; });
+for (const type of ['pointerup', 'pointermove']) addEventListener(type, e => { if (!e.buttons) dragging = false; }, { passive: true });
+$('list').addEventListener('wheel', () => { wheeled = performance.now(); }, { passive: true });
+$('list').addEventListener('scroll', () => {
+  const list = $('list'), date = $('date'), now = performance.now(), top = list.scrollTop;
+  if (!dragging && now - wheeled > 400) { run = null; return; } // a turn of the wheel glides on for a moment
+  if (!run || now - run.last > 200 || now - run.start > 1000) run = { start: now, from: top };
+  run.last = now;
+  const shown = date.classList.contains('on');
+  if (!shown && !dragging && Math.abs(top - run.from) < list.clientHeight) return;
+  if (!shown) days = null;
+  days ??= [...list.querySelectorAll('h2:not([hidden])')].map(heading => ({ top: heading.offsetTop - list.offsetTop, day: heading.dataset.day }));
+  if (!days.length) return;
+  const { day } = days.findLast(day => day.top <= top + 32) ?? days[0]; // 32 pixels down is behind the date itself
+  if (day !== dated) {
+    const [first, second] = dateParts(new Date(dated = day));
+    // Only the text changes, not the elements, or the browser checks the style of every clip again for each day you pass.
+    date.firstElementChild.firstChild.data = first;
+    date.lastElementChild.firstChild.data = second && `\u2003${second}`;
+  }
+  date.classList.add('on');
+  clearTimeout(dateTimer);
+  dateTimer = setTimeout(hideDate, 800);
+}, { passive: true });
+function hideDate() {
+  clearTimeout(dateTimer);
+  $('date').classList.remove('on');
+  dated = ''; // so "Today" is worked out again next time
+}
 const showCurrent = () => document.querySelector('.clip[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
 
 function fold(on) {
@@ -485,9 +546,10 @@ function expand(on) {
     leaveFull();
   } else place = $('list').scrollTop;
   document.querySelector('.menu:popover-open')?.hidePopover();
+  hideDate();
   expanded = on;
   paintLayout();
-  if (on) { $('list').scrollTop = place; showCurrent(); }
+  if (on) { keepName(); $('list').scrollTop = place; showCurrent(); }
   else if (unopened) open(clip);
   settle();
   paintBatch(); // one clip can be selected here, but not beside the player
@@ -495,8 +557,6 @@ function expand(on) {
 function paintLayout() {
   document.body.classList.toggle('folded', folded && !expanded);
   document.body.classList.toggle('library', expanded);
-  const place = $(expanded ? 'above' : 'shelf');
-  if ($('status').parentNode !== place) place.append($('status')); // at the top right in the library, below the list beside the player
   $('fold').title = $('fold').ariaLabel = folded ? 'Show the clips (L)' : 'Hide the clips (L)';
   $('expand').title = $('expand').ariaLabel = expanded ? 'Back to the player (G)' : 'Library: clips over the whole window (G)';
   showCurrent();
@@ -654,12 +714,10 @@ function paintBatch() {
   }
   $('batch').hidden = !selecting();
   $('filters').hidden = !clips.length || selecting();
-  const summary = $('top').querySelector('p'), clear = $('unselect');
-  for (const el of [$('top').querySelector('h2'), $('fold'), $('expand'), $('open-settings')]) el.hidden = selecting();
-  summary.hidden = clear.hidden = !selecting();
+  for (const id of ['open-settings', 'expand', 'fold']) $(id).hidden = selecting();
   if (!selecting()) return;
   const all = picked(), able = all.filter(canShare), linked = !able.length && all.some(c => c.url), moving = all.some(onItsWay);
-  const [number, detail] = summary.children;
+  const summary = $('batch').querySelector('p'), [number, detail] = summary.children;
   write(number, `${now(all.length)} ${all.length === 1 ? 'item' : 'items'}`);
   write(detail, now(size(megabytes(all))));
   summary.title = what(all);
@@ -685,7 +743,7 @@ $('share-all').onclick = async () => {
   try {
     const { used, limitGb } = await call('/sharing'), left = limitGb * 1e9 - used; // counted like the limit
     if (limitGb && need * 1e6 > left) {
-      fail(`These take about ${size(need)}, and you have ${size(Math.max(0, left) / 1e6)} left for shared clips. Choose fewer, or remove links from old clips.`, 'GET sharing');
+      fail(`These take about ${size(need)}, and you have ${size(Math.max(0, left) / 1e6)} left for shared clips. Choose fewer, or unshare old clips.`, 'GET sharing');
       return;
     }
   } catch (e) { fail(e); return; }
@@ -869,6 +927,7 @@ function closeSearch() {
 // Hides rows instead of making new ones, so typing doesn't reload the pictures.
 function sift() {
   const shown = new Set(visible().map(c => c.id));
+  days = null;
   let heading = null;
   for (const el of $('list').children) {
     if (el.matches('h2')) { heading = el; el.hidden = true; continue; }
@@ -906,10 +965,8 @@ function paintSearch() {
 const cross = () => line('M7 7l10 10M17 7L7 17');
 
 $('search').onclick = e => { if (!e.target.closest('#find, p, #close-search')) openSearch(); };
-$('find').onfocus = () => { if (!searching()) openSearch(); };
-$('find').onblur = () => { // in a wide list there's nothing to close when it's empty, so Escape is free again
-  if (!$('find').value && getComputedStyle($('search')).getPropertyValue('--always')) $('filters').classList.remove('searching');
-};
+// An empty field closes with a click elsewhere. On the click and not when it loses the focus, or the filters would move away from under the pointer.
+addEventListener('click', e => { if (searching() && !$('find').value && !e.composedPath().some(el => el.matches?.('#filters, .menu'))) closeSearch(); }); // the path, because a click on a filter that's on removes its button
 $('close-search').onclick = closeSearch;
 $('no-hits').querySelector('button').onclick = () => { filter.game = filter.kind = ''; paintShelf(); if (!clip) open(visible()[0] ?? null); $('find').focus(); };
 $('find').oninput = () => {
@@ -969,6 +1026,11 @@ function tick() {
   if (status?.state === 'recording') $('status').querySelector('time').textContent = brief((Date.now() - new Date(status.since)) / 1000);
 }
 setInterval(tick, 1000);
+/** The status only pulses while you're using this window, so it draws nothing extra while you play. */
+const inUse = () => document.body.classList.toggle('in-use', document.hasFocus());
+addEventListener('focus', inUse);
+addEventListener('blur', inUse);
+inUse();
 $('status').querySelector('button').onclick = () => call(status.reinstall ? '/update/page' : '/record', {}).catch(e => fail(e));
 
 // ---- player ----------------------------------------------------------------
@@ -1030,7 +1092,7 @@ document.onfullscreenchange = () => {
 $('full').ariaLabel = 'Fullscreen';
 $('full').title = 'Fullscreen (F)';
 
-video.onseeked = video.onloadeddata = () => { paintHead(video.currentTime); paintGlow(); };
+video.onseeked = video.onloadeddata = () => { paintHead(video.currentTime); };
 video.onerror = () => { if (video.getAttribute('src') && !cantShow()) fail("This clip couldn't be played.", 'play'); };
 video.onloadedmetadata = () => { if (!video.videoWidth) cantShow(); };
 
@@ -1059,22 +1121,7 @@ function follow() {
   playSounds();
   if (!pastTrim && video.currentTime >= trimOut - frame() / 2) { video.pause(); seek(trimOut - frame()); return; }
   paintHead(video.currentTime);
-  if (performance.now() - glowed > 200 && !calm.matches) paintGlow(.2);
   requestAnimationFrame(follow);
-}
-
-// The clip's own colours behind the player, as on the website: a tiny copy of the picture, stretched and
-// so blurred for free. It changes with the picture, at most 5 times a second, and costs nothing while paused.
-const tiny = Object.assign(document.createElement('canvas'), { width: 12, height: 7 });
-let glowed = 0;
-function paintGlow(strength = 1) { // less than 1 eases into the new colours
-  if (video.readyState < 2) return;
-  glowed = performance.now();
-  tiny.getContext('2d').drawImage(video, 0, 0, 12, 7);
-  const pen = $('glow').getContext('2d');
-  pen.globalAlpha = strength;
-  pen.imageSmoothingQuality = 'high';
-  pen.drawImage(tiny, 0, 0, 192, 108);
 }
 
 const slider = $('volume').querySelector('input');
@@ -1291,10 +1338,7 @@ function paintTrim() {
   for (const [el, t] of [[$('in'), trimIn], [$('out'), trimOut]]) {
     el.ariaValueMin = 0; el.ariaValueMax = length(); el.ariaValueNow = t.toFixed(2); el.ariaValueText = exact(t);
   }
-  $('length').firstElementChild.textContent = brief(trimOut - trimIn);
-  $('length').lastElementChild.textContent = trimmed() ? 'selected' : clip?.kind === 'session' ? 'whole recording' : 'whole clip';
-  $('length').classList.toggle('whole', !trimmed());
-  $('reset').hidden = !trimmed();
+  $('reset').disabled = !trimmed(); // out of sight then, but its place stays, so nothing moves
   paintHead(video.currentTime);
   paintMarks();
   paintActions();
@@ -1310,9 +1354,22 @@ function paintHead(t) {
   const p = percent(t);
   $('head').style.left = `${p}%`;
   $('head').hidden = p < -0.1 || p > 100.1;
+  placeHere();
   $('clock').innerHTML = `<b>${brief(t)}</b> <span>/ ${brief(length())}</span>`;
   $('position').style.setProperty('--at', length() ? t / length() : 0);
 }
+
+/** Puts Start here and End here under the playhead, as far as the strip reaches. They wait while you point at them, or you'd miss them in a clip that plays. */
+function placeHere() {
+  const here = $('here'), half = here.offsetWidth / 2, room = $('lane').clientWidth;
+  if (!half || here.matches(':hover')) return;
+  const x = strip.offsetLeft - $('lane').offsetLeft + clamp(percent(video.currentTime), 0, 100) / 100 * strip.clientWidth;
+  const left = clamp(x - half, 0, Math.max(0, room - 2 * half));
+  here.style.left = `${left}px`;
+  here.style.setProperty('--arrow', `${clamp(x - left, 11, 2 * half - 11)}px`);
+}
+$('here').onpointerleave = placeHere;
+new ResizeObserver(placeHere).observe($('here')); // it gets wider at a bookmark
 
 function drag(element, move, done) {
   element.addEventListener('pointerdown', e => {
@@ -1390,54 +1447,154 @@ for (const [el, get, set] of [
 
 // ---- bookmarks -------------------------------------------------------------
 
-// What you marked with the clip key while it recorded. You press it after the play, like the clip key, so trimming
-// around one reaches back as far as a clip does, and a little past it.
-const AFTER = 5;
-let mark = -1;   // the one you went to last
-let wide = null; // what the strip showed before trimming around one zoomed in
+// What you marked with the clip key while it recorded, and what happened in the match. You press the key after the play, so trimming
+// around a bookmark reaches back as far as a clip does, and a little past it. A game event has the exact moment, so less is enough.
+const AFTER = 5, LEAD = 5, BEFORE = 10;
+let mark = null;   // the one you went to last
+let wide = null;   // what the strip showed before trimming around one zoomed in
+let moments = [];  // both kinds in the open clip, in order
+let happened = { id: '', events: [] }; // the game events of one clip, loaded when it opens
+let showEvents = true;
 
-const marksOf = c => c?.duration ? c.bookmarks.filter(t => t <= c.duration + 1).map(t => Math.min(t, c.duration - (c.frame ?? 1 / 60))) : [];
+// Drawn for BabaClips, on 24 by 24. What's bad for you is red, so a shape never has to say whose it was.
+const SWORDS = 'M3 3l9 9M21 3L3 21M9.5 20.5l-6-6'; // the kill's, without the hilt where the number of a multikill goes
+const eventKinds = { // how much each matters where two would overlap, its name, and its icon: filled, then lines
+  kill: [4, 'Kill', '', 'M3.5 3l17 17M14.5 19.5l5-5M20.5 3l-17 17M9.5 19.5l-5-5'],
+  death: [3, 'Death', 'M12 2C6.5 2 3 5.7 3 10.3c0 2.9 1.3 5 3.5 6.3V21h11v-4.4c2.2-1.3 3.5-3.4 3.5-6.3C21 5.7 17.5 2 12 2zM8.3 9a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4zM15.7 9a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4zM12 13.8l1.3 2.7h-2.6z'],
+  assist: [1, 'Assist', 'M8 4a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM1.5 20c0-4.5 2.5-7.3 6.5-7.3s6.5 2.8 6.5 7.3zM16 5a3 3 0 11-.7 5.9A5.3 5.3 0 0014 5.7 3 3 0 0116 5zM16.5 20c0-3-.9-5.5-2.5-7.2 4.7-1 8.5 1.7 8.5 7.2z'],
+  dragon: [6, 'Dragon', 'M2 3c3.5.3 6 1.5 7.5 3.5L12 3l1.5 4c4 1 7 4 8.5 8.5l-2.5 1.5-3.5-1-2 1.5 3 1.5-1 2.5c-4.5.5-8.5-1-10.5-4.5C4 14 4.5 11 5.5 9 5 6.5 4 4.7 2 3zM12.5 10.5l1 2.2 2.7.3c-.6-1.6-2-2.4-3.7-2.5z'],
+  herald: [5, 'Rift Herald', 'M12 3c5 0 8.5 4 10.5 9-2 5-5.5 9-10.5 9S3.5 17 1.5 12C3.5 7 7 3 12 3zM12 7a5 5 0 100 10 5 5 0 000-10zM12 9.5c1 0 1.5 1.2 1.5 2.5s-.5 2.5-1.5 2.5-1.5-1.2-1.5-2.5.5-2.5 1.5-2.5z'],
+  baron: [8, 'Baron', 'M12 1.5l2.3 3.6L18.5 3l-.3 4.7 3.8 1.8-3 3.3c0 4.7-2.7 8.2-7 9.7-4.3-1.5-7-5-7-9.7L2 9.5l3.8-1.8L5.5 3l4.2 2.1zM8 9.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM16 9.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM12 7a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM9 15.5l3 4 3-4-3 1z'],
+};
+const multikills = ['', 'Kill', 'Double kill', 'Triple kill', 'Quadra kill', 'Penta kill'];
+const dragons = { Air: 'Cloud', Chemtech: 'Chemtech', Earth: 'Mountain', Elder: 'Elder', Fire: 'Infernal', Hextech: 'Hextech', Water: 'Ocean' };
+const nameOf = e => !e.kind ? 'Bookmark' : e.kind === 'kill' ? multikills[Math.min(e.count, 5)] : dragons[e.dragon] ? `${dragons[e.dragon]} dragon` : eventKinds[e.kind][1];
+const weightOf = e => e === mark ? 99 : !e.kind ? 20 : e.count > 1 ? 7 + e.count : eventKinds[e.kind][0];
+
+function iconOf(e) {
+  if (!e.kind) return line(RIBBON);
+  const [, , solid, lines] = eventKinds[e.kind], many = e.count > 1 && Math.min(e.count, 5);
+  const icon = line(many ? SWORDS : solid || lines);
+  icon.classList.toggle('lines', !solid);
+  if (many) {
+    const number = document.createElementNS(icon.namespaceURI, 'text');
+    number.setAttribute('x', 17.5); number.setAttribute('y', 22.5);
+    number.textContent = many;
+    icon.append(number);
+  }
+  return icon;
+}
+
+const eventsOf = c => c && happened.id === c.id ? happened.events : [];
+/** Loads what happened in a clip, unless it's there already. A trim you just made and a recording that just ended have a new id or list. */
+async function loadEvents(c) {
+  if (!c?.hasEvents || happened.id === c.id) return;
+  let events;
+  try { ({ events } = await call(`/happened/${c.id}`)); } catch { return; } // the recording is fine without them
+  if (clip?.id !== c.id) return;
+  happened = { id: c.id, events: events.filter(e => eventKinds[e.kind]) };
+  drawMarks();
+  paintMarks();
+}
+
 function drawMarks() {
-  $('marks').replaceChildren(...marksOf(clip).map((t, i) => {
-    const el = make('button', { title: `Bookmark at ${brief(t)}`, ariaLabel: `Go to the bookmark at ${brief(t)}` });
-    el.append(line(PAW));
-    el.onpointerdown = e => e.stopPropagation(); // the strip would take the click for itself
-    el.onclick = () => goTo(i);
+  const was = mark, last = clip?.duration - (clip?.frame ?? 1 / 60);
+  const own = clip?.duration ? clip.bookmarks.map(at => ({ at })) : [], events = clip?.duration && showEvents ? eventsOf(clip) : [];
+  moments = [...own, ...events].filter(e => e.at <= clip.duration + 1).map(e => ({ ...e, at: Math.min(e.at, last) })).sort((a, b) => a.at - b.at);
+  mark = was && (moments.find(e => e.at === was.at && e.kind === was.kind) ?? null);
+  $('marks').replaceChildren(...moments.map(e => {
+    const whose = !/dragon|herald|baron/.test(e.kind) ? '' : `${e.ours === true ? ', your team' : e.ours === false ? ', their team' : ''}${e.stolen ? ', stolen' : ''}`;
+    const el = make('button', { ariaLabel: `Go to: ${nameOf(e)}${whose}, at ${brief(e.at)}` });
+    if (e.kind) { el.className = `event ${e.ours === false ? 'theirs' : ''}`; el.tabIndex = -1; } // B goes through them, and dozens of Tab stops would be in the way
+    el.append(iconOf(e));
+    el.onpointerdown = event => event.stopPropagation(); // the strip would take the click for itself
+    el.onclick = () => goTo(e);
+    el.onpointerenter = el.onfocus = () => { if (el.matches(':hover, :focus-visible')) showTip(el, e); };
+    el.onpointerleave = el.onblur = hideTip;
     return el;
   }));
+  hideTip();
+}
+
+let tipped = null; // the icon that the tip is about
+/** Says what an icon is, in a small panel above it. There's one for all of them, filled when you point at one. The icon's label says the same to screen readers. */
+function showTip(el, e) {
+  const whose = !/dragon|herald|baron/.test(e.kind) ? '' : e.ours === true ? 'your team' : e.ours === false ? 'their team' : '';
+  const words = e.stolen ? `Stolen${whose && ` by ${whose}`}` : whose && whose[0].toUpperCase() + whose.slice(1);
+  const badge = make('i', {}), text = make('div', {}), when = make('small', { textContent: brief(e.at) });
+  badge.append(iconOf(e));
+  if (words) when.append(make('b', { textContent: words }));
+  text.append(make('strong', { textContent: nameOf(e) }), when);
+  $('tip').className = !e.kind ? 'own' : e.ours === false ? 'theirs' : '';
+  $('tip').replaceChildren(badge, text);
+  tipped = el;
+  placeTip();
+  $('tip').classList.add('on');
+}
+function hideTip() {
+  tipped = null;
+  $('tip').classList.remove('on');
+}
+/** Centered above its icon, but never past the ends of the strip. There only its arrow moves. */
+function placeTip() {
+  if (!tipped) return;
+  if (tipped.hidden) return hideTip();
+  const half = $('tip').offsetWidth / 2, x = tipped.offsetLeft + tipped.offsetWidth / 2, end = strip.clientWidth + 12; // the strip's handles are 12 pixels wide
+  const middle = Math.max(half - 12, Math.min(end - half, x));
+  $('tip').style.left = `${middle - half}px`;
+  $('tip').style.setProperty('--arrow', `${Math.max(14, Math.min(2 * half - 14, x - middle + half))}px`);
 }
 function paintMarks() {
-  const all = marksOf(clip);
+  // Where icons would overlap, the one that matters most stays and the others are dots, until you zoom in.
+  const width = strip.clientWidth, x = e => percent(e.at) / 100 * width, kept = [];
+  for (const e of [...moments].sort((a, b) => weightOf(b) - weightOf(a)))
+    if (!e.kind || !kept.some(k => Math.abs(x(k) - x(e)) < 19)) kept.push(e);
   [...$('marks').children].forEach((el, i) => {
-    el.style.left = `${percent(all[i])}%`;
-    el.hidden = all[i] < from || all[i] > to;
-    el.classList.toggle('on', i === mark);
+    const e = moments[i];
+    el.style.left = `${percent(e.at)}%`;
+    el.hidden = e.at < from || e.at > to;
+    el.classList.toggle('on', e === mark);
+    el.classList.toggle('dot', !kept.includes(e));
   });
-  strip.classList.toggle('marked', all.length > 0);
-  $('bookmarks').hidden = !all.length;
-  if (!all.length) return;
-  $('bookmarks').querySelector('span').textContent = mark < 0 ? count(all.length, 'bookmark') : `Bookmark ${mark + 1} of ${all.length}`;
-  $('trim-mark').disabled = mark < 0;
-  $('trim-mark').title = mark < 0 ? 'Choose a bookmark first' : `Keep ${lengthName(clipSeconds)} before it and ${AFTER} seconds after (T)`;
+  placeTip();
+  const some = moments.length > 0, own = moments.filter(e => !e.kind);
+  $('events').hidden = !clip?.hasEvents;
+  $('events').classList.toggle('shown', showEvents);
+  $('events').querySelector('span').textContent = showEvents ? 'Hide events' : 'Show events';
+  $('events').ariaLabel = showEvents ? 'Hide events' : 'Show events'; // small windows leave out the words
+  explain($('events'), showEvents ? 'Hide what happened in the match' : 'Show what happened in the match');
+  $('trim-mark').hidden = !mark;
+  $('bookmarks').classList.toggle('vacant', !some); // its place stays, so every clip has the same layout
+  if (!some) return;
+  $('bookmarks').querySelector('span').textContent = !mark ? count(moments.length, own.length === moments.length ? 'bookmark' : 'moment')
+    : mark.kind ? `${nameOf(mark)}, ${brief(mark.at)}` : `Bookmark ${own.indexOf(mark) + 1} of ${own.length}`;
+  if (mark) explain($('trim-mark'), `Keep ${mark.kind ? `${BEFORE} seconds` : lengthName(clipSeconds)} before it and ${AFTER} seconds after`);
 }
-function goTo(i) {
-  const all = marksOf(clip), t = all[i];
-  if (t === undefined) return;
-  mark = i;
+$('events').onclick = () => {
+  showEvents = !showEvents;
+  drawMarks();
+  paintMarks();
+  call('/settings', { showGameEvents: showEvents }).catch(e => fail(e));
+};
+/** A game event starts a little before it, so you see it happen. */
+function goTo(e) {
+  if (!e) return;
+  mark = e;
+  const t = e.kind ? Math.max(0, (e.from ?? e.at) - LEAD) : e.at;
   pastTrim = t >= trimOut - frame();
   seek(t);
+  reveal(e.at);
   reveal(t);
   paintMarks();
 }
 /** From the one you're at, or else from where you are in the recording. */
 function stepMark(by) {
-  const all = marksOf(clip), now = video.currentTime;
-  goTo(mark >= 0 ? mark + by : by > 0 ? all.findIndex(t => t > now + frame()) : all.findLastIndex(t => t < now - frame()));
+  const now = video.currentTime;
+  goTo(mark ? moments[moments.indexOf(mark) + by] : by > 0 ? moments.find(e => e.at > now + frame()) : moments.findLast(e => e.at < now - frame()));
 }
 function trimMark() {
-  const t = marksOf(clip)[mark];
-  if (t === undefined) return;
-  setTrim(t - clipSeconds, t + AFTER);
+  if (!mark) return;
+  setTrim(mark.kind ? (mark.from ?? mark.at) - BEFORE : mark.at - clipSeconds, mark.at + AFTER);
   seek(trimIn);
   // In a long recording that's only a few pixels, so zoom in until both handles are easy to drag.
   const part = trimOut - trimIn, span = part * 2;
@@ -1491,25 +1648,22 @@ const once = (el, name) => new Promise(done => {
   const yes = () => finish(true), no = () => finish(false), timer = setTimeout(no, 8000);
   el.addEventListener(name, yes); el.addEventListener('error', no);
 });
-new ResizeObserver(paintFilm).observe(strip);
-// The rows under the picture are as wide as it is, so their edges line up. app.css keeps them from getting too narrow.
-new ResizeObserver(() => { if (video.offsetWidth) $('desk').style.setProperty('--picture', `${video.offsetWidth}px`); }).observe(video);
+new ResizeObserver(() => { paintFilm(); paintMarks(); placeHere(); }).observe(strip);
+// The rows around the picture are as wide as it is, so their edges line up. app.css keeps them from getting too narrow.
+const measure = new ResizeObserver(() => {
+  if (!video.offsetWidth || document.fullscreenElement) return;
+  $('bench').style.setProperty('--picture', `${video.offsetWidth}px`);
+  $('bench').style.setProperty('--above', `${Math.max(0, $('screen').clientHeight - $('player').offsetHeight) / 2}px`);
+});
+measure.observe(video);
+measure.observe($('screen'));
 
 // ---- actions ---------------------------------------------------------------
 
 /** Where the match of a clip can be opened, or null if it isn't known. A Deadlock recording can hold several, told apart by their times. */
-const matchSite = ({ id, played }) =>
-  played.length === 1 && played[0].league ? ((played[0].league.onDeepLol ?? onDeepLol.get(id)) ? 'DeepLoL' : null)
+const matchSite = ({ played }) =>
+  played.length === 1 && played[0].league ? 'OP.GG'
     : played.some(p => p.deadlock) && (played.length === 1 || played.every(p => p.start)) ? 'Statlocker' : null;
-
-/** What DeepLoL said about League clips in this window. It doesn't have every mode, so there's no button until it says yes, or can't say. */
-const onDeepLol = new Map();
-async function askDeepLol({ id, played }) {
-  const league = played.length === 1 && played[0].league;
-  if (!league || typeof league.onDeepLol === 'boolean' || onDeepLol.get(id)) return;
-  try { onDeepLol.set(id, (await call(`/match/${id}/exists`, {})).exists ?? true); } catch { return; }
-  if (clip?.id === id) paintActions();
-}
 
 function paintActions() {
   if (!clip) return;
@@ -1520,18 +1674,20 @@ function paintActions() {
   share.classList.toggle('busy', busy);
   share.classList.toggle('linked', linked);
   share.querySelector('i').style.width = busy ? `${percentDone}%` : 0;
-  const long = trimOut - trimIn > LONGEST_SHARE;
-  share.querySelector('span').textContent = turn > 0 || (turn === 0 && sending.waiting) ? 'Waiting to share' : busy ? `${readying ? 'Preparing' : 'Sharing'}${percentDone > 0 ? `, ${percentDone}%` : ''}` : linked ? 'Copy link' : long ? 'Trim to share' : cut ? 'Trim and share' : changed ? 'Save and share' : 'Share';
-  share.disabled = busy || !clip.duration || (long && !linked);
-  share.title = long && !linked ? 'Trim this to 10 minutes or less to share it' : '';
-  $('save').disabled = !changed || !clip.duration;
-  $('save').textContent = changed && !cut ? 'Save copy' : 'Save trim';
+  // Share is about the file, so what you changed has to become a clip of its own first.
+  const long = clip.duration > LONGEST_SHARE && !linked && !busy, save = $('save');
+  share.hidden = !clip.duration;
+  share.querySelector('span').textContent = turn > 0 || (turn === 0 && sending.waiting) ? 'Waiting to share' : busy ? `${readying ? 'Preparing' : 'Sharing'}${percentDone > 0 ? `, ${percentDone}%` : ''}` : linked ? 'Copy link' : 'Share';
+  share.disabled = busy || changed || long;
+  explain(share, busy ? '' : changed ? `${cut ? 'Trim' : 'Save the copy'} first, then share the new clip` : long ? 'Trim it first. You can share up to 10 minutes' : linked ? 'Copy the link' : 'Upload it and get a link');
+  save.disabled = !changed || makingClip;
+  if (!mixing) save.textContent = cut ? `Trim to ${brief(trimOut - trimIn)}` : changed ? 'Save copy' : 'Trim';
+  explain(save, !changed ? 'Choose a start or an end first' : `Make a new clip ${cut ? 'of this part' : 'with this sound'}. This one stays as it is`);
   const site = matchSite(clip), match = $('match');
   match.hidden = !site;
   if (site) {
-    match.firstElementChild.src = `/${site.toLowerCase()}.png`;
-    match.title = `Open ${clip.played.length > 1 ? 'the match at this point' : 'this match'} on ${site}, in your browser`;
-    match.setAttribute('aria-label', match.title);
+    match.firstElementChild.src = `/${site.toLowerCase().replace('.', '')}.png`;
+    explain(match, `Open ${clip.played.length > 1 ? 'the match at this point' : 'this match'} on ${site}`);
   }
   $('unshare').hidden = !clip.url || busy;
   $('title').title = linked ? 'A new title changes your list, not the page you shared' : '';
@@ -1542,36 +1698,32 @@ function paintActions() {
 }
 
 const changed = () => trimmed() || mixed();
-let mixing = null; // the words on the button you pressed, while a new mix is being made
-async function trim(which) {
-  $('save').disabled = $('share').disabled = true;
-  if (mixed()) mixing = which === 'share' ? $('share').querySelector('span') : $('save');
-  try { return await call(`/trim/${clip.id}`, { start: trimIn, end: trimOut, levels: mixed() ? levels : null }); }
-  catch (e) { fail(e); return null; }
-  finally { mixing = null; paintActions(); }
-}
+let makingClip = false, mixing = false; // while a new clip is being made, and while that takes a new mix, which shows how far it is
 $('save').onclick = async () => {
-  const what = trimmed() ? 'Trim' : 'Copy', saved = await trim('save');
-  if (!saved) return;
-  await refresh(saved.id);
-  say(`${what} saved. The original is still here.`);
+  const from = clip, before = nameBefore, cut = trimmed(), part = { start: trimIn, end: trimOut, levels: mixed() ? levels : null };
+  makingClip = $('title').readOnly = true;
+  mixing = mixed();
+  paintActions();
+  try {
+    await titlesSaved; // clicking here also left the title field
+    // A name you typed just now was meant for the new clip, so the one you made it from goes back to what it was called.
+    const title = titleOf(from), typed = title && title !== (before ?? '');
+    const saved = await call(`/trim/${from.id}`, { ...part, title: typed ? title : null, titleBefore: before });
+    if (typed) titles.delete(from.id);
+    await refresh(saved.id);
+    say(`${cut ? 'This is your new clip' : 'Copy saved'}. The ${from.kind === 'session' ? 'full recording' : 'original'} is still here.`);
+  } catch (e) { fail(e); }
+  finally { makingClip = mixing = $('title').readOnly = false; paintActions(); }
 };
 $('share').onclick = async () => {
-  if (clip.url && !changed()) { copy(clip.id, clip.url, 'Link copied.'); return; }
-  let id = clip.id;
+  if (clip.url) { copy(clip.id, clip.url, 'Link copied.'); return; }
+  const { id } = clip;
   if (!connected && (!await ready() || clip?.id !== id)) return;
-  const title = $('title').value, part = trimOut - trimIn, mb = clip.bytes / 1e6 * part / length();
+  const title = titleOf(clip), mb = clip.bytes / 1e6;
   if (mb > BIG_SHARE) {
-    const what = trimmed() ? 'this trim' : clip.kind === 'session' ? 'the whole recording' : 'the whole clip';
-    const why = `It's ${now(brief(part))} long and uploads about ${now(size(mb))}. For a smaller upload, trim it first.`;
+    const what = clip.kind === 'session' ? 'the whole recording' : 'the whole clip';
+    const why = `It's ${now(brief(clip.duration))} long and uploads about ${now(size(mb))}. For a smaller upload, trim it first.`;
     if (!await sure(`Share ${what}?`, why, 'Share', false) || clip?.id !== id) return;
-  }
-  if (changed()) {
-    const saved = await trim('share');
-    if (!saved) return;
-    id = saved.id;
-    titles.set(id, title);
-    await refresh(id);
   }
   uploading.set(id, 0);
   paintActions();
@@ -1599,38 +1751,63 @@ async function connect() {
     paintActions();
   }
 }
-$('title').oninput = () => titles.set(clip.id, $('title').value);
+/** What a clip without a title is called: who you played and how it went, or else the game and the time. */
+const autoName = c => c.called ?? `${shortNames[c.game] ?? c.game}, ${timeOf(c)}`;
+/** Once you leave a clip, the name you gave it is its own, and trimming it later doesn't take it away. */
+function keepName() { nameBefore = clip && (titles.get(clip.id) ?? clip.title); }
+function paintTitle() {
+  $('title').placeholder = autoName(clip);
+  if (document.activeElement !== $('title')) $('title').value = titleOf(clip);
+}
+// That name is selected when you start, so you can replace it or add to it. Left as it was, it isn't kept as your title.
+$('title').onfocus = () => { if (!$('title').value) { $('title').value = autoName(clip); $('title').select(); } };
+$('title').onblur = () => { if ($('title').value === autoName(clip)) $('title').value = ''; };
+$('name').onmousedown = e => { // the click itself would take the selection away again
+  if (e.button || document.activeElement === $('title') || titleOf(clip)) return;
+  e.preventDefault();
+  $('title').focus();
+};
+$('title').oninput = () => titles.set(clip.id, $('title').value === autoName(clip) ? '' : $('title').value);
 $('title').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('title').blur(); }; // saves it, and gives the keys back to the player
-$('title').onchange = async () => { // when you leave the field or press Enter
+let titlesSaved = Promise.resolve();
+$('title').onchange = () => { titlesSaved = saveTitles(); }; // when you leave the field or press Enter
+async function saveTitles() {
   for (const [id, title] of [...titles]) {
     try { await call(`/title/${id}`, { title }); }
     catch (e) { fail(e); continue; }
     const c = clips.find(c => c.id === id);
-    if (c) c.title = title.trim();
+    if (c) c.title = title.trim().replace(/\s+/g, ' ');
     if (titles.get(id) === title) titles.delete(id); // you may be typing again already
   }
   // Clicking a clip also leaves the field, and drawing the list again halfway through that click would lose it.
   if (pressing) addEventListener('pointerup', () => setTimeout(paintShelf), { once: true });
   else paintShelf();
-};
+}
 let pressing = false;
 addEventListener('pointerdown', () => { pressing = true; }, true);
 for (const over of ['pointerup', 'pointercancel']) addEventListener(over, () => { pressing = false; }, true);
 $('reveal').onclick = () => call(`/reveal/${clip.id}`, {}).catch(e => fail(e));
-$('match').onclick = () => call(`/match/${clip.id}`, { time: video.currentTime }).catch(e => fail(e));
+$('match').onclick = async () => {
+  $('match').disabled = true; // asking OP.GG can take a second or two
+  try {
+    const { notice } = await call(`/match/${clip.id}`, { time: video.currentTime });
+    if (notice) say(notice);
+  } catch (e) { fail(e); }
+  $('match').disabled = false;
+};
 $('unshare').onclick = async () => {
   const target = clip;
-  if (!await sure('Remove the link?', 'Links you already sent stop working within 5 minutes, and sharing again makes a new one. The clip stays on this PC.', 'Remove link')) return;
+  if (!await sure('Unshare this clip?', 'Links you already sent stop working within 5 minutes, and sharing again makes a new one. The clip stays on this PC.', 'Unshare')) return;
   try { await call(`/unshare/${target.id}`, {}); } catch (e) { fail(e); return; }
   await refresh();
-  say('Link removed. It stops working within 5 minutes.');
+  say('Unshared. The link stops working within 5 minutes.');
 };
 $('delete').onclick = async () => {
   const target = clip;
   let linked = !!target.url;
   if (linked) {
     const what = target.kind === 'session' ? 'recording' : 'clip';
-    const answer = await sure(`Delete this ${what} and its link?`, `You shared this ${what}. If you keep the link, people can still watch it, but BabaClips can't remove the link anymore unless you put the file back. The file goes to the Recycle Bin either way.`, 'Delete both', true, 'Keep the link');
+    const answer = await sure(`Delete this ${what} and its link?`, `You shared this ${what}. If you keep the link, people can still watch it, but BabaClips can't unshare it anymore unless you put the file back. The file goes to the Recycle Bin either way.`, 'Delete both', true, 'Keep the link');
     if (!answer) return;
     if (answer !== 'other') {
       $('delete').disabled = $('unshare').disabled = true;
@@ -1688,6 +1865,30 @@ addEventListener('pointerup', () => { if (document.activeElement?.matches('butto
 
 // ---- small things ----------------------------------------------------------
 
+// The editor's buttons say what they do in the app's own look, at once, and with their key. One panel for all of them.
+function explain(button, text) {
+  if (text) button.dataset.tip = text; else delete button.dataset.tip;
+  if (button.matches('.icon')) button.ariaLabel = text;
+  else button.ariaDescription = text;
+}
+for (const button of document.querySelectorAll('[data-tip]')) explain(button, button.dataset.tip);
+function hint(button) {
+  const panel = $('hint'), [text, key] = panel.children;
+  panel.hidden = !button?.dataset.tip;
+  if (panel.hidden) return;
+  text.textContent = button.dataset.tip;
+  key.textContent = button.dataset.key ?? '';
+  key.hidden = !button.dataset.key;
+  const at = button.getBoundingClientRect(), above = at.top - panel.offsetHeight - 6;
+  panel.style.left = `${clamp(at.left + at.width / 2 - panel.offsetWidth / 2, 8, innerWidth - panel.offsetWidth - 8)}px`;
+  panel.style.top = `${above < 8 ? at.bottom + 6 : above}px`;
+}
+$('bench').addEventListener('pointerover', e => { if (e.pointerType !== 'touch') hint(e.target.closest('[data-tip]')); });
+$('bench').addEventListener('pointerleave', () => hint());
+$('bench').addEventListener('focusin', e => hint(e.target.matches(':focus-visible') ? e.target.closest('[data-tip]') : null));
+$('bench').addEventListener('focusout', () => hint());
+addEventListener('pointerdown', () => hint(), true); // the words may change with the click
+
 // A clicked button dips by about 4 pixels, whatever its size. It starts on the click and not on the press,
 // because a button that shrinks under the pointer misses clicks on its edge.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1743,11 +1944,18 @@ function brief(t) {
   const s = Math.round(t), h = Math.floor(s / 3600);
   return h ? `${h}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 }
+function recentDay(d) {
+  return ['Today', 'Yesterday'][Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5)];
+}
 function dayOf(d) {
-  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+  return recentDay(d) ?? d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+}
+/** The same day in two parts, the important one first. Years back, the weekday gives way to the year. */
+function dateParts(d) {
+  const recent = recentDay(d), date = d.toLocaleDateString([], { month: 'long', day: 'numeric' });
+  if (recent) return [recent, date];
+  if (d.getFullYear() !== new Date().getFullYear()) return [d.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' }), ''];
+  return [date, d.toLocaleDateString([], { weekday: 'long' })];
 }
 
 // ---- settings --------------------------------------------------------------
@@ -1839,7 +2047,7 @@ async function loadSharing() {
   if (!connected) return;
   try {
     const { used, limitGb } = await call('/sharing'), gb = +(used / 1e9).toFixed(1); // counted like the limit
-    space = !limitGb ? `Your shared clips use ${now(`${gb} GB`)}.` : `Your shared clips use ${now(`${gb} of ${limitGb} GB`)}.${gb > limitGb * .75 ? ' Remove links from old clips to make room.' : ''}`;
+    space = !limitGb ? `Your shared clips use ${now(`${gb} GB`)}.` : `Your shared clips use ${now(`${gb} of ${limitGb} GB`)}.${gb > limitGb * .75 ? ' Unshare old clips to make room.' : ''}`;
   } catch (e) { space = `Couldn't look up how much space your shared clips use. ${e.message}`; }
   paintSharing();
 }
@@ -1994,14 +2202,17 @@ function paintSettings() {
   $('voice').checked = !!o.voiceApp;
   $('voice-note').textContent = !o.desktopSound ? '' : 'Discord is in your clips either way now, as part of all sound. This also keeps it on a track of its own, for video editors.';
   $('deadlock').checked = o.deadlockNames;
+  $('match-links').checked = o.matchLinks;
   const cut = Math.max(o.folder.lastIndexOf('\\'), o.folder.lastIndexOf('/')) + 1;
   $('folder').querySelector('span').textContent = o.folder.slice(0, cut);
   $('folder').querySelector('b').textContent = o.folder.slice(cut);
   $('folder').title = `${o.folder}\nChoose another folder`;
   $('folder').ariaLabel = `Clips are saved in ${o.folder}. Choose another folder`;
-
+  paintGames();
+}
+function paintGames() {
   // Some games ship under several program names. Show those as one.
-  $('games').replaceChildren(...[...Map.groupBy(o.games, g => g.name)].map(([name, all]) => {
+  $('games').replaceChildren(...[...Map.groupBy(options.games, g => g.name)].map(([name, all]) => {
     const row = make('li', {}), remove = make('button', { className: 'plain', textContent: 'Remove' });
     const programs = all.map(g => g.exe).join(', ');
     remove.ariaLabel = `Remove ${name}`;

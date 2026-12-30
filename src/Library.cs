@@ -65,12 +65,15 @@ internal sealed class Library
     private SharingProgress? _sharing; // null if no selection is being shared
     private CancellationTokenSource _stopSharing = new();
     private int _sharingAll; // 1 while it runs
+    private readonly SemaphoreSlim _pages = new(1); // for changing or removing a shared clip's page
+    private int _addingMatches; // 1 while shared clips get their match
+    private DateTime? _askedOpGg;
     private int _combining; // 1 while clips are being combined
     private CancellationTokenSource _stopCombining = new();
 
     private sealed record ClipView(string Id, string Name, string Game, string Kind, DateTime Saved, long Bytes,
-        double? Duration, int Width, int Height, string? Url, Played[] Played, bool Hevc, string? Title, double[] Bookmarks, double? Frame,
-        string[] Sounds);
+        double? Duration, int Width, int Height, string? Url, Played[] Played, string? Called, bool Hevc, string? Title, double[] Bookmarks, double? Frame,
+        string[] Sounds, bool HasEvents);
 
     /// <param name="Left">The clips that still have to go, with the one that's uploading first.</param>
     private sealed record SharingProgress(int Done, int Total, int Percent, bool Preparing, bool Waiting, string[] Left);
@@ -126,6 +129,7 @@ internal sealed class Library
                     Broadcast(new { type = "status", status = _status });
                     _mover.Wake();
                     _medal.Wake();
+                    AddMatchLinks(); // a game may have just ended
                 }
                 if (line.StartsWith("update-failed ")) _updateFailed = line["update-failed ".Length..];
                 if (line == "settings" && _listeners.IsEmpty) Open(settings: true);
@@ -460,7 +464,7 @@ internal sealed class Library
             // Another site could point its own name at this machine, so only answer to ours.
             if (c.Request.UserHostName != $"localhost:{_port}") { await Reply(c, 403, "Forbidden"); return; }
 
-            if (path is "/" or "/app.js" or "/app.css" or "/app.ico" or "/deeplol.png" or "/statlocker.png")
+            if (path is "/" or "/app.js" or "/app.css" or "/app.ico" or "/opgg.png" or "/statlocker.png")
             {
                 await Static(c, path == "/" ? "index.html" : path[1..]);
                 return;
@@ -476,7 +480,7 @@ internal sealed class Library
             var parts = path.Trim('/').Split('/');
             switch ((c.Request.HttpMethod, parts))
             {
-                case ("GET", ["clips"]): await ReplyJson(c, new { clips = Clips(), connected = AwsAccount.Exists, Load().ClipSeconds, Load().ClipHotkey, bookmarking = Load().RecordFullSessions,
+                case ("GET", ["clips"]): await ReplyJson(c, new { clips = Clips(out var icons), icons, connected = AwsAccount.Exists, Load().ClipSeconds, Load().ClipHotkey, Load().ShowGameEvents, bookmarking = Load().RecordFullSessions,
                     games = Load().Games.Select(Uploader.ProgramName).Distinct() }); break;
                 case ("GET", ["update"]): await ReplyJson(c, UpdateView()); break;
                 case ("POST", ["update", "page"]):
@@ -531,6 +535,8 @@ internal sealed class Library
                 case ("GET", ["playable", var id]): await VideoAsync(c, Playable.Find(PathOf(id)) ?? throw new FileNotFoundException("That copy isn't there anymore.")); break;
                 case ("POST", ["playable", var id]): await ReplyJson(c, new { ready = Prepare(id, PathOf(id)) }); break;
                 case ("GET", ["sound", var id, var name]): await SoundAsync(c, PathOf(id), Uri.UnescapeDataString(name)); break;
+                case ("GET", ["happened", var id]): await ReplyJson(c, new { events = GameEvents.Load(PathOf(id)) }); break;
+                case ("GET", ["icon", var game]): await IconAsync(c, Uri.UnescapeDataString(game)); break;
                 case ("GET", ["thumbnail", var id]): await ThumbnailAsync(c, PathOf(id)); break;
                 case ("POST", ["trim", var id]): await TrimAsync(c, PathOf(id)); break;
                 case ("POST", ["title", var id]):
@@ -546,10 +552,9 @@ internal sealed class Library
                 case ("POST", ["unshare", var id]): await UnshareAsync(c, PathOf(id)); break;
                 case ("POST", ["delete", var id]): await DeleteAsync(c, PathOf(id)); break;
                 case ("POST", ["match", var id]):
-                    OpenMatch(PathOf(id), (await JsonSerializer.DeserializeAsync<MatchRequest>(c.Request.InputStream, Json))?.Time ?? 0);
-                    await ReplyJson(c, new { });
+                    await ReplyJson(c, new { notice = await OpenMatchAsync(PathOf(id), (await JsonSerializer.DeserializeAsync<MatchRequest>(c.Request.InputStream, Json))?.Time ?? 0) });
+                    AddMatchLinks(); // it may have found matches for shared clips
                     break;
-                case ("POST", ["match", var id, "exists"]): await ReplyJson(c, new { exists = await OnDeepLolAsync(PathOf(id)) }); break;
                 case ("POST", ["reveal", var id]):
                     if (OperatingSystem.IsWindows()) Process.Start("explorer.exe", $"/select,\"{PathOf(id)}\"")?.Dispose();
                     await ReplyJson(c, new { });
@@ -566,12 +571,40 @@ internal sealed class Library
         }
     }
 
+    private readonly ConcurrentDictionary<string, bool> _games = new(); // those the window shows
+    private int _gettingIcons;
+
+    /// <summary>The games whose icon is here. It gets the others when no game is on, and tells the page.</summary>
+    private List<string> Icons(IEnumerable<string> games, Settings settings)
+    {
+        foreach (var game in games.Concat(settings.Games.Select(Uploader.ProgramName))) _games.TryAdd(game, true);
+        List<string> Here() => _games.Keys.Where(g => GameIcons.Find(g) is not null).ToList();
+        if (!Capturing() && Interlocked.Exchange(ref _gettingIcons, 1) == 0)
+            _ = Task.Run(async () =>
+            {
+                try { if (await GameIcons.DownloadAsync(_games.Keys, Capturing, _quit.Token)) Broadcast(new { type = "icons", icons = Here() }); }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException) { } // the next refresh tries again
+                finally { Volatile.Write(ref _gettingIcons, 0); }
+            });
+        return Here();
+    }
+
+    private static async Task IconAsync(HttpListenerContext c, string game)
+    {
+        if (GameIcons.Find(game) is not { } file || await File.ReadAllBytesAsync(file) is var data && GameIcons.TypeOf(data) is not { } type) { await Reply(c, 404, ""); return; }
+        c.Response.Headers["Cache-Control"] = "max-age=86400";
+        c.Response.ContentType = type;
+        await Send(c, data);
+    }
+
     private string PathOf(string id) =>
         _paths.TryGetValue(id, out var path) && File.Exists(path) ? path : throw new FileNotFoundException("That clip isn't there anymore.");
 
-    private List<ClipView> Clips()
+    /// <param name="icons">The games whose own icon is here.</param>
+    private List<ClipView> Clips(out List<string> icons)
     {
         var settings = Load();
+        icons = [];
         var folder = new DirectoryInfo(settings.ResolveOutputFolder());
         Watch(folder.FullName);
         if (!folder.Exists) return [];
@@ -579,6 +612,7 @@ internal sealed class Library
         var characters = Characters.Load();
         var titles = Titles.Load();
         var bookmarks = Bookmarks.Load();
+        var events = GameEvents.Names();
         var unknown = new List<(string Game, ClipFile File)>();
         var clips = new List<ClipView>();
         foreach (var f in folder.EnumerateFiles("*.mp4", SearchOption.AllDirectories))
@@ -592,23 +626,25 @@ internal sealed class Library
                 continue;
             }
 
-            var clip = View(f, info, links.GetValueOrDefault(f.FullName)?.Url, characters, titles, bookmarks);
+            var clip = View(f, info, links.GetValueOrDefault(f.FullName)?.Url, characters, titles, bookmarks, events);
             clips.Add(clip);
             if (info is null || Characters.IsCombined(f.FullName) || Characters.Made(f.FullName) is not { } made) continue;
             var file = new ClipFile(f.FullName, info.Seconds, made);
             if (!characters.TryGetValue(f.Name, out var played) || LacksMatch(clip.Game, file, played, characters) || (clip.Game == DeadlockMatches.Game && DeadlockMatches.Wanted(file, characters))) unknown.Add((clip.Game, file));
         }
         LookUpCharacters(unknown, settings.DeadlockNames);
+        AddMatchLinks();
+        icons = Icons(clips.Select(c => c.Game), settings);
         return clips.OrderByDescending(c => c.Saved).ToList();
     }
 
     /// <summary>
-    /// A League clip that says who you played, but not in which match. Its log can be gone, so each file is
+    /// A League clip that says who you played, but not in which match, or not when it started. Its log can be gone, so each file is
     /// only looked for once, unless its match may still be on. Clips from Medal can have the time of the post.
     /// A Deadlock trim gets the match from its original, once that has it.
     /// </summary>
     private bool LacksMatch(string game, ClipFile file, Played[] played, IReadOnlyDictionary<string, Played[]> known) =>
-        (game == LeagueLogs.Game && played is [{ League: null }] && !file.Path.Contains("(Medal)", StringComparison.Ordinal)
+        (game == LeagueLogs.Game && played is [{ League: null or { Start: null } }] && !file.Path.Contains("(Medal)", StringComparison.Ordinal)
             && (_matchSought.TryAdd(file.Path, true) || DateTime.UtcNow - file.To < TimeSpan.FromHours(1)))
         || (game == DeadlockMatches.Game && MatchFromOriginal(file, known) is not null);
 
@@ -664,49 +700,57 @@ internal sealed class Library
         foreach (var (path, match) in found.ToArray())
             if (known.TryGetValue(Characters.NameOf(path), out var now))
             {
-                if (now is [{ League: null } only] && match[0].League is { } league) found[path] = [only with { League = league }];
+                if (now is [{ League: null or { Start: null } } only] && match[0].League is { } league) found[path] = [only with { League = league }];
                 else found.Remove(path);
             }
         return found;
     }
 
     /// <summary>
-    /// Opens the match on DeepLoL or Statlocker, in the browser.
+    /// Opens the match on OP.GG or Statlocker, in the browser.
     /// </summary>
     /// <param name="time">Where you are in the recording, in seconds. It can hold several Deadlock matches.</param>
-    private static void OpenMatch(string path, double time)
+    /// <returns>What to tell you if it isn't the match itself that opens.</returns>
+    private static async Task<string?> OpenMatchAsync(string path, double time)
     {
-        var all = Characters.Load();
-        var played = all.GetValueOrDefault(Characters.NameOf(path)) ?? [];
-        var page = played is [{ League: { } league }] ? LeaguePage(league, all)
-            : DeadlockMatches.At(played, (Characters.Made(path) ?? default).AddSeconds(time)) is { } number ? DeadlockMatches.PageOf(number)
+        var played = Characters.Load().GetValueOrDefault(Characters.NameOf(path)) ?? [];
+        var (page, notice) = played is [{ League: { } league }] ? await LeaguePageAsync(path, league)
+            : DeadlockMatches.At(played, (Characters.Made(path) ?? default).AddSeconds(time)) is { } number ? (DeadlockMatches.PageOf(number), null)
             : throw new InvalidOperationException("BabaClips doesn't know which match this is.");
         if (OperatingSystem.IsWindows()) Process.Start(new ProcessStartInfo(page) { UseShellExecute = true })?.Dispose();
         else Console.WriteLine(page);
+        return notice;
+    }
+
+    private static async Task<(string Page, string? Notice)> LeaguePageAsync(string path, LeagueMatch match)
+    {
+        var name = MatchLinks.NameNow(Characters.Load(), match);
+        var profile = (match with { OpGg = null }).PageOnOpGg(name) ?? throw new InvalidOperationException("OP.GG doesn't cover this League server.");
+        if (match.OpGg is not null) return (match.PageOnOpGg(name)!, null);
+        if (await MatchLinks.AskOpGgAsync(match) is not { } games) return (profile, "OP.GG couldn't say which match this is, so your profile is open there.");
+        if (MatchLinks.Known(path) is { Link: { } found }) return (found.Page, null);
+        return (profile, match.Start > games[0].Start ? "OP.GG doesn't have this match yet. Press Update on its page, then try again."
+            : "OP.GG only tells BabaClips about your last 20 games, so your profile is open there instead.");
     }
 
     /// <summary>
-    /// Asked when you open a League clip, once for each match. A match that may still be on, or only just ended,
-    /// isn't there yet, so a no only counts an hour later.
+    /// Adds the match to shared clips that went online without it. It runs when the window refreshes and never during a game.
+    /// OP.GG is asked at most every ten minutes, because a match only appears there once someone updates a profile.
     /// </summary>
-    private static async Task<bool?> OnDeepLolAsync(string path)
+    private void AddMatchLinks()
     {
-        if (Characters.Load().GetValueOrDefault(Characters.NameOf(path)) is not [{ League: { } match }]) return false;
-        if (match.OnDeepLol is { } known) return known;
-        var there = await DeepLol.HasAsync(match);
-        if (there == true || (there == false && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromHours(1)))
-            Characters.Set(Characters.Load().Where(c => c.Value is [{ League: { } l }] && l.Game == match.Game && l.Platform == match.Platform)
-                .ToDictionary(c => c.Key, c => new[] { c.Value[0] with { League = c.Value[0].League! with { OnDeepLol = there } } }));
-        return there;
-    }
-
-    /// <summary>After a change of name, your newest clip on the same account has the name DeepLoL knows you by.</summary>
-    private static string LeaguePage(LeagueMatch match, Dictionary<string, Played[]> all)
-    {
-        var newest = all.Values.SelectMany(p => p).Select(p => p.League).OfType<LeagueMatch>()
-            .Where(m => m.Account != "" && m.Account == match.Account && m.Platform == match.Platform)
-            .MaxBy(m => long.TryParse(m.Game, out var n) ? n : 0) ?? match;
-        return match.PageOnDeepLol(newest.RiotId) ?? throw new InvalidOperationException("DeepLoL doesn't cover this League server.");
+        if (Capturing() || Interlocked.Exchange(ref _addingMatches, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ask = _askedOpGg is null || DateTime.UtcNow - _askedOpGg > TimeSpan.FromMinutes(10);
+                if (ask) _askedOpGg = DateTime.UtcNow;
+                await MatchLinks.AddMissingAsync(Load(), ask, _pages, _quit.Token);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { } // the next refresh tries again
+            finally { Volatile.Write(ref _addingMatches, 0); }
+        });
     }
 
     /// <summary>Asks at most every two minutes.</summary>
@@ -738,16 +782,17 @@ internal sealed class Library
     }
 
     private ClipView View(FileInfo f, Mp4Info? info, string? url, Dictionary<string, Played[]> characters, Dictionary<string, string> titles,
-        Dictionary<string, double[]> bookmarks)
+        Dictionary<string, double[]> bookmarks, HashSet<string> events)
     {
         var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(f.FullName)))[..16];
         _paths[id] = f.FullName;
         var name = Path.GetFileNameWithoutExtension(f.Name);
+        var played = characters.GetValueOrDefault(f.Name) ?? [];
         return new ClipView(id, name, Uploader.GameName(f.FullName),
             name.StartsWith("Session ") ? "session" : name.Contains("(trim") ? "trim" : Characters.IsCombined(name) ? "combined" : "clip",
             f.LastWriteTimeUtc, f.Length, info?.Seconds, info?.Width ?? 1920, info?.Height ?? 1080, url,
-            characters.GetValueOrDefault(f.Name) ?? [], info?.Hevc ?? false, titles.GetValueOrDefault(f.Name),
-            bookmarks.GetValueOrDefault(f.Name)?.Order().ToArray() ?? [], info?.Frame, info?.Sounds ?? []);
+            played, Characters.Describe(played), info?.Hevc ?? false, titles.GetValueOrDefault(f.Name),
+            bookmarks.GetValueOrDefault(f.Name)?.Order().ToArray() ?? [], info?.Frame, info?.Sounds ?? [], events.Contains(f.Name));
     }
 
     /// <summary>Remembers which clip is in the player, and stops preparing the one before it.</summary>
@@ -784,7 +829,7 @@ internal sealed class Library
     // ---- actions ---------------------------------------------------------
 
     /// <param name="Levels">For a new mix: each sound by its name, and how loud, with 1 for as it was.</param>
-    private sealed record TrimRequest(double Start, double End, Dictionary<string, double>? Levels = null);
+    private sealed record TrimRequest(double Start, double End, Dictionary<string, double>? Levels = null, string? Title = null, string? TitleBefore = null);
     private sealed record ImportRequest(string Folder, double? Longest, MedalKind[] Kinds, bool TakeOut);
     private sealed record UploadRequest(string? Title);
     private sealed record MatchRequest(double Time);
@@ -815,11 +860,13 @@ internal sealed class Library
             }
             await Mp4Cutter.CutAsync(path, target, request.Start, request.End, CancellationToken.None, mix);
             Characters.CopyToTrim(path, target, request.Start, request.End);
-            Titles.CopyToTrim(path, target);
+            if (string.IsNullOrWhiteSpace(request.Title)) Titles.CopyToTrim(path, target);
+            else Titles.MoveToTrim(path, target, request.Title, request.TitleBefore);
             Bookmarks.CopyToTrim(path, target, request.Start, request.End);
+            GameEvents.CopyToTrim(path, target, request.Start, request.End);
         }
         finally { Interlocked.Decrement(ref _unfinished); }
-        await ReplyJson(c, View(new FileInfo(target), Mp4.Read(target), null, Characters.Load(), Titles.Load(), Bookmarks.Load()));
+        await ReplyJson(c, View(new FileInfo(target), Mp4.Read(target), null, Characters.Load(), Titles.Load(), Bookmarks.Load(), GameEvents.Names()));
     }
 
     // ---- several clips in one ----------------------------------------------
@@ -856,7 +903,8 @@ internal sealed class Library
             var begins = await Mp4Joiner.JoinAsync(clips, target, Playable.StartOfAsync, percent => Broadcast(new { type = "combining", percent }), stop.Token);
             Characters.CopyToCombined(clips, target);
             Bookmarks.CopyToCombined(clips, target, begins);
-            await ReplyJson(c, View(new FileInfo(target), Mp4.Read(target), null, Characters.Load(), Titles.Load(), Bookmarks.Load()));
+            GameEvents.CopyToCombined(clips, target, begins);
+            await ReplyJson(c, View(new FileInfo(target), Mp4.Read(target), null, Characters.Load(), Titles.Load(), Bookmarks.Load(), GameEvents.Names()));
         }
         catch (OperationCanceledException) { await ReplyJson(c, new { stopped = true }); }
         finally
@@ -902,6 +950,7 @@ internal sealed class Library
     {
         var settings = Load();
         var thumbnail = await ThumbnailOf(path);
+        if (string.IsNullOrWhiteSpace(title)) title = Characters.Describe(Characters.Load().GetValueOrDefault(Characters.NameOf(path)) ?? []);
         var (clip, warning) = await new Uploader(AwsAccount.Load(), settings)
             .UploadAsync(path, thumbnail, title, p => progress(p, false), cancel, p => progress(p, true));
         UploadHistory.Set(path, clip);
@@ -984,9 +1033,14 @@ internal sealed class Library
     {
         if (UploadHistory.Load().TryGetValue(path, out var clip))
         {
-            if (!AwsAccount.Exists) throw new InvalidOperationException("Connect first, in Settings under Sharing. Only your key can remove the link.");
-            await new Uploader(AwsAccount.Load(), Load()).RemoveAsync(clip.Url, CancellationToken.None);
-            UploadHistory.Set(path, null);
+            if (!AwsAccount.Exists) throw new InvalidOperationException("Connect first, in Settings under Sharing. Only your key can unshare a clip.");
+            await _pages.WaitAsync();
+            try
+            {
+                await new Uploader(AwsAccount.Load(), Load()).RemoveAsync(clip.Url, CancellationToken.None);
+                UploadHistory.Set(path, null);
+            }
+            finally { _pages.Release(); }
         }
         await ReplyJson(c, new { });
     }
@@ -1078,7 +1132,7 @@ internal sealed class Library
         {
             s.ClipHotkey, s.RecordHotkey, s.ClipSeconds, s.RecordFullSessions, s.KeepSessionsDays, s.FolderLimitGb,
             storage = StorageView(s), move = _move, import = _import, missed = MissedView(),
-            s.MaxHeight, s.Fps, s.Quality, s.BitrateMbps, s.Microphone, s.VoiceApp, s.DeadlockNames,
+            s.MaxHeight, s.Fps, s.Quality, s.BitrateMbps, s.Microphone, s.VoiceApp, s.DeadlockNames, s.MatchLinks,
             s.DesktopSound, s.MicrophoneDevice, microphones = MicrophonesView(s),
             games = s.Games.Select(g => new { exe = g, name = Uploader.ProgramName(g) }),
             screen = new { width, height },
@@ -1123,6 +1177,7 @@ internal sealed class Library
         StartMoving();
         if (root.TryGetProperty("clipPopup", out var popup) && popup.GetBoolean()) TellTray("show-popup");
         if (root.TryGetProperty("clipSound", out var sound) && sound.GetBoolean()) TellTray("play-sound");
+        Icons([], Settings.Load()); // for a game you just added
         await ReplyJson(c, SettingsView(Settings.Load()));
     }
 
@@ -1141,6 +1196,7 @@ internal sealed class Library
                 case "clipHotkey": s.ClipHotkey = CheckHotkey(p.Value.GetString()!, s.RecordHotkey, required: true); break;
                 case "recordHotkey": s.RecordHotkey = CheckHotkey(p.Value.GetString()!, s.ClipHotkey, required: false); break;
                 case "clipPopup": s.ClipPopup = p.Value.GetBoolean(); break;
+                case "showGameEvents": s.ShowGameEvents = p.Value.GetBoolean(); break;
                 case "clipSound": s.ClipSound = p.Value.GetBoolean(); break;
                 case "clipSeconds": s.ClipSeconds = Math.Clamp(p.Value.GetInt32(), 5, 600); break;
                 case "recordFullSessions": s.RecordFullSessions = p.Value.GetBoolean(); break;
@@ -1155,6 +1211,7 @@ internal sealed class Library
                 case "microphone": s.Microphone = p.Value.GetBoolean(); break;
                 case "microphoneDevice" when p.Value.GetString() is { Length: > 0 and < 500 } id: s.MicrophoneDevice = id; break;
                 case "desktopSound": s.DesktopSound = p.Value.GetBoolean(); break;
+                case "matchLinks": s.MatchLinks = p.Value.GetBoolean(); break;
                 case "deadlockNames": s.DeadlockNames = p.Value.GetBoolean(); break;
                 case "voiceApp": s.VoiceApp = p.Value.GetString()!.Trim(); break;
                 case "addGame" when p.Value.GetString() is { Length: > 4 } exe && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase):

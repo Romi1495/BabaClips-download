@@ -63,11 +63,11 @@ Switching never touches what you already recorded. If you switch during a record
 
 ## Viewing, trimming and combining
 
-The box at the bottom of the list, or at the top right in the library, says what is being captured, with a button to record or stop. **Settings** is at the top of the list.
+The box at the bottom of the list, or at the top right in the library, says what is being captured, with a button to record or stop. **Settings** is the gear right of the search.
 
-**The clip list** is a grid of pictures beside the player: three columns in a wide window, two in a normal one, and one clip per row when the window gets narrow. **Library**, beside **Settings**, opens the same list over the whole window. The button in the corner of the list hides it and leaves a narrow strip to bring it back. Click a clip in the library to open it in the player, or press Esc to go back to the one you had open.
+**The clip list** is a grid of pictures beside the player: three columns in a wide window, two in a normal one, and one clip per row when the window gets narrow. **Library**, the four squares beside the gear, opens the same list over the whole window. The button at the end of that line hides the list and leaves a narrow strip to bring it back. Click a clip in the library to open it in the player, or press Esc to go back to the one you had open. While you drag the scroll bar or scroll quickly, the date of the clips you're passing shows at the top.
 
-Left-click the tray icon. Point at the picture for play, the time, a timeline of the whole recording, the volume and fullscreen. Drag the amber handles, or press I and O (**Start here** and **End here**) at the frames you want. **Save trim** makes a new clip and keeps the original; **Trim and share** also uploads it. Every recording opens with all of it selected. Sharing takes up to 10 minutes of video, and asks first when the upload is over 500 MB. Trims aren't re-encoded, so they take a moment and lose no quality.
+Left-click the tray icon. Point at the picture for play, the time, a timeline of the whole recording, the volume and fullscreen. Drag the amber handles, or press **Start here** and **End here** (I and O), which follow the white line on the filmstrip, at the frames you want. Then press **Trim**: it makes a new clip, opens it and keeps the original. **Share**, at the top right, uploads it, and nothing is uploaded before you press that. Share is grey while you have a trim you haven't made yet. Every recording opens with all of it selected. Sharing takes up to 10 minutes of video, and asks first when the upload is over 500 MB. Trims aren't re-encoded, so they take a moment and lose no quality.
 
 | Key | |
 |---|---|
@@ -81,8 +81,8 @@ Left-click the tray icon. Point at the picture for play, the time, a timeline of
 | G | Open or close the library. In it, the arrow keys, Home and End move between clips, Enter opens one, and Ctrl-click can select a single clip |
 | Side buttons of the mouse, or Alt with Left or Right | Back and forward between the clips you picked, the library and Settings, as on the web |
 | Delete | Move to the Recycle Bin. With several clips selected it asks first. For a shared clip it asks first, and can remove the link too |
-| B | Next bookmark. With Shift, the previous one |
-| T | Trim around the bookmark you're at |
+| B | Next bookmark or game event. With Shift, the previous one |
+| T | Trim around the one you're at |
 | F, or double-click the picture | Fullscreen, and back. Esc also leaves |
 | M | Mute, or turn the sound back on |
 | Ctrl+F | Search the clips. Esc closes it |
@@ -92,13 +92,19 @@ Full recordings show up here too, so you can cut clips from a whole session.
 
 **Combining clips.** Select two or more clips and press the orange **Combine**. Drag them into order, or click one and move it with the up and down arrows, then press **Combine**. You get one new clip, and the originals stay as they are. The clips are copied without losing quality, except the first moments of a trim, up to a second or so, which are encoded again so that the join is clean. Clips only fit together if they have the same picture size, picture settings and sound settings; the window leaves out the others and says why. H.265 clips can't be combined. The new clip keeps the characters and bookmarks, has the separate audio tracks that all of the clips have, and the storage limit never deletes it.
 
-**How loud each sound is.** Press **Sound** to set the game, Discord and your microphone apart, from silent to twice as loud, for this clip only. You hear it while you move the sliders. **Save copy** (or **Save trim**) makes a new clip with that sound and leaves the original as it is; **Save and share** also uploads it. If the clip was recorded with **Record all sound on this PC**, the game and Discord can't be told apart, so there is one slider for the PC and one for your microphone. The new clip holds only the finished sound, so its levels can't be changed again; go back to the original for that. A link you shared before keeps its old sound. Clips without separate tracks, such as those from Medal, don't have the button.
+**How loud each sound is.** Press **Sound** to set the game, Discord and your microphone apart, from silent to twice as loud, for this clip only. You hear it while you move the sliders. **Save copy** (or **Trim**) makes a new clip with that sound, which you can then share, and leaves the original as it is. If the clip was recorded with **Record all sound on this PC**, the game and Discord can't be told apart, so there is one slider for the PC and one for your microphone. The new clip holds only the finished sound, so its levels can't be changed again; go back to the original for that. A link you shared before keeps its old sound. Clips without separate tracks, such as those from Medal, don't have the button.
 
-Your bookmarks are the purple paws above the filmstrip. Click one to jump to it, or step through them with the arrows below the strip. **Trim around it** then selects the seconds before it, as many as `ClipSeconds` says, plus 5 after it, and zooms in so you can adjust the ends. **Undo trim** zooms back out. Trims keep the bookmarks inside them. Bookmarks are kept in `%LOCALAPPDATA%\BabaClips\bookmarks.json` by file name, so they stay with a recording when you move the clips folder, but not if you rename the file.
+Your bookmarks are the purple ribbons above the filmstrip. Click one to jump to it, or step through them with the arrows above the strip. **Trim around it**, beside **End here**, then selects the seconds before it, as many as `ClipSeconds` says, plus 5 after it, and zooms in so you can adjust the ends. **Trim** shows how long the new clip will be, and **Undo** beside it goes back to the whole recording. Trims keep the bookmarks inside them. Bookmarks are kept in `%LOCALAPPDATA%\BabaClips\bookmarks.json` by file name, so they stay with a recording when you move the clips folder, but not if you rename the file.
+
+**Game icons.** The Game menu and Settings show each game's own icon. BabaClips downloads it from Medal's site once, while the clip window is open and no game is on, and keeps it in `icons` next to the settings. Medal then sees your internet address and which icons you asked for. A game Medal doesn't know gets the icon of its program after you've recorded it, and otherwise its letters.
+
+**Game events.** Full recordings of League of Legends also mark what happened, without you pressing anything: your kills, deaths and assists, double to penta kills, dragons, the Rift Herald and Baron. A kill is a pair of crossed swords, with a number for a double kill or more. Blue is good for you or your team, red is your death or the other team's. **Hide events** above the filmstrip hides them, and **Show events** brings them back, and your own bookmarks always stay. Where icons would overlap, the less important ones are dots until you zoom in. Point at one to see what it is and when it happened. Clicking one starts 5 seconds before it, and for a double kill or more, 5 seconds before its first kill. **Trim around it** keeps 10 seconds before and 5 after. Trims and combined clips keep the events inside them. Recordings from before this version have none.
+
+BabaClips reads them from the [Live Client Data API](https://developer.riotgames.com/docs/lol#game-client-api_live-client-data-api) that League offers on your own PC, every 5 seconds and only during a full recording. They're kept in `%LOCALAPPDATA%\BabaClips\events`, one small file per recording, without any player's name.
 
 Two buttons above the list filter it by game and by type of recording. With many games, open the first one and type part of a name.
 
-Next to them is the search. Where the list is narrower it's a magnifying glass, which opens over those two buttons. It looks at titles, characters, games and dates as you type, and every word has to fit: `ahri december`, `siege yesterday`, `2023-06`. Filters that are on still count. Where the field covers them it shows them, and a click on one takes it off. The up and down arrows go through the results, and Enter opens one and gives the keys back to the player.
+The magnifying glass next to them opens the search. Where the list is narrower, it opens over those two buttons. It looks at titles, characters, games and dates as you type, and every word has to fit: `ahri december`, `siege yesterday`, `2023-06`. Filters that are on still count. Where the field covers them it shows them, and a click on one takes it off. The up and down arrows go through the results, and Enter opens one and gives the keys back to the player.
 
 Each clip has a small tag for its game; point at the tag for the full name. Each clip is named after the character you played, and full recordings also show your kills, deaths and assists. Where that isn't known, you see the time instead.
 
@@ -109,13 +115,13 @@ Each clip has a small tag for its game; point at the tag for the full name. Each
 | Deadlock | From [deadlock-api.com](https://deadlock-api.com), a community site that knows most matches but not all. It's sent your public Steam ID; **Show your hero on Deadlock clips** in Settings turns that on or off, and it's off in a new install. Names show up some time after the match, and older clips get theirs too |
 | Others | Not available, so they show the time |
 
-League of Legends recordings, clips and trims also have a button with DeepLoL's icon under the video. It opens that match on [deeplol.gg](https://www.deeplol.gg) in your browser, a few minutes after the match has ended. BabaClips gets the match and your Riot ID from League's own logs, which League deletes after some days, so older clips may not have the button. DeepLoL doesn't have Arena, the Practice Tool and some other modes, so those have no button. To know, BabaClips asks DeepLoL once per match, when you open the recording, and sends only the match's number. If DeepLoL has never seen your account, the first press shows your profile; press again for the match. Custom games may not be there.
+League of Legends recordings, clips and trims also have a button under the video that opens the match on [op.gg](https://op.gg) in your browser. OP.GG gets a match once someone updates the profile of a player in it. It only tells BabaClips about your last 20 games, so press the button while a match is recent: BabaClips then remembers it. If it can't find the match, your OP.GG profile opens. BabaClips gets the match and your Riot ID from League's own logs, which League deletes after some days, so older clips may not have the button, and the Practice Tool has none. OP.GG is asked when you press the button and when you share a clip (see **Match links on shared clips** under Sharing), and gets your Riot ID.
 
 Deadlock recordings, clips and trims have one with [Statlocker](https://statlocker.gg)'s icon, as soon as deadlock-api.com lists the match. So it needs **Show your hero on Deadlock clips** too. If a recording holds several matches, it opens the one at the point you're watching. Statlocker doesn't have every match.
 
 The names are kept in `%LOCALAPPDATA%\BabaClips\characters.json`. The files themselves aren't renamed.
 
-A clip can also have a title of its own. Type it in the title field under the video and press Enter. It shows first in the list, with the character after it, and it's the title of the page when you share the clip. After sharing, a new title only changes the list. Trims take over the title of the original. Titles are kept in `titles.json` in the same folder.
+Under the video, a clip is called by its character and score, like "Jhin 10/0/6", or by its game and time. Friends see the character and score as the title too when you share it. To give it a title of its own, click the name or the pencil, type and press Enter. It shows first in the list, with the character after it, and it's the title of the page when you share the clip. After sharing, a new title only changes the list. A title you type just before trimming goes to the new clip, and the original goes back to what it was called. Once you open another clip, the library or Settings, or close the window, the title belongs to the clip you gave it to, and later trims start with a copy of it. Titles are kept in `titles.json` in the same folder.
 
 The two lists above the clips narrow them down by game and by type: full recordings, clips as the clip key saved them, trimmed clips, combined clips or shared clips. Shared means it has a link, so a trim you shared is under both trimmed and shared.
 
@@ -156,7 +162,9 @@ One-time setup, after deploying `cloud/babaclips.yaml`:
 2. In Settings, under **Sharing**, choose **Choose key file** and pick that file. Pressing **Share** without a key asks for it too, and so does **Connect to share clips...** in the tray menu.
 3. Delete the file. BabaClips keeps its own copy, encrypted for your Windows account.
 
-Each clip becomes `v/ID.mp4`, `t/ID.jpg`, `d/ID.json` (title and date) and a page at `/ID`. The original on your PC is never changed. **Remove link** in the clip window takes them all down; the link stops working within 5 minutes, and saved copies of the video on CloudFront expire within a day. Settings shows how much of the space for shared clips is used, and asks AWS for it each time it opens.
+Each clip becomes `v/ID.mp4`, `t/ID.jpg`, `d/ID.json` (title, date and match) and a page at `/ID`. The original on your PC is never changed. **Unshare** in the clip window takes them all down; the link stops working within 5 minutes, and saved copies of the video on CloudFront expire within a day. Settings shows how much of the space for shared clips is used, and asks AWS for it each time it opens.
+
+**Match links on shared clips.** The page of a League or Deadlock clip gets a button that opens the match on OP.GG or Statlocker, if the clip shows one match. Anyone with the clip's link can then find your account and see who else played. It's on by default; turn it off in Settings, under **Sharing**, and nothing about the match is uploaded. The switch counts for clips you share from then on, so to take the button off a clip, unshare it and share it again. OP.GG often doesn't have a match yet when you share. Then the button is added later, when the BabaClips window is open and no game is being captured, for up to 7 days.
 
 ## Giving BabaClips to friends
 
@@ -200,10 +208,12 @@ The website is the plain HTML and CSS in `cloud/site`:
 
 | File | |
 |---|---|
-| `style.css` | Colours, fonts and layout for every page |
+| `style.css` | Colours and layout for the clip pages and "not found" |
+| `home.css` | The same for the home page |
 | `clip.html` | The page people see when they open a clip. BabaClips fills in `{{title}}`, `{{date}}` and so on |
-| `index.html`, `404.html`, `icon.svg` | The home page, the "not found" page and the icon |
-| `images` | The home page's pictures. `card.jpg` is what Discord shows for a link to babaclips.com |
+| `index.html`, `404.html`, `icon.png` | The home page, the "not found" page and the icon |
+| `fonts` | The home page's fonts, both free under the SIL Open Font License |
+| `images` | The home page's pictures. A comment at the top of `index.html` lists their sizes. `card.jpg` is what Discord shows for a link to babaclips.com |
 
 From this folder:
 
@@ -214,7 +224,7 @@ From this folder:
 
 Put the stack's `DistributionId` in `settings.json` once, and changes show within seconds. Without it they take 5 minutes, sometimes longer. `publish` waits for them and ends with **PUBLISHED** once the new version is really online. Otherwise it says what didn't get there, and which clip pages it had to skip. The app itself doesn't need rebuilding or restarting. You can add images, scripts and fonts too; everything in the folder is published, apart from files whose names start with a dot.
 
-To change the app's own window, edit `src/ui` and rebuild. All its colours are at the top of `app.css`. The app and tray icons are in `icons`, made from `cat.jpg` by `make.py`. The two sounds are in `sounds`, also made by a `make.py`.
+To change the app's own window, edit `src/ui` and rebuild. All its colours are at the top of `app.css`. The app and tray icons are in `icons`, made from `cat.jpg` by `make.py`, which also makes the website's `icon.png`. `icons/games.txt.gz` says where Medal has each game's icon; run `python icons/games.py` before a release to add new games. The two sounds are in `sounds`, also made by a `make.py`.
 
 ## Settings
 
@@ -239,7 +249,9 @@ The same settings, and a few rarely needed ones, are in `%LOCALAPPDATA%\BabaClip
 | `KeepSessionsDays` | 0 | Also deletes full recordings older than this, unless you shared them. 0 turns it off |
 | `ClipHotkey`, `RecordHotkey` | `Tilde`, `Ctrl+F9` | Examples: `F8`, `Ctrl+Alt+C`, `Shift+Insert`, `Num5` |
 | `ClipPopup`, `ClipSound` | true | What tells you a clip or bookmark was saved, or that it failed. The popup also says when capture starts |
+| `ShowGameEvents` | true | Whether game events show, as last set with **Hide events** or **Show events** |
 | `OutputFolder` | empty | Where clips are saved. Empty means `Videos\BabaClips` |
+| `MatchLinks` | true | Put a button for the match on OP.GG or Statlocker on the pages of clips you share |
 | `DeadlockNames` | false | Look up your Deadlock hero and score on deadlock-api.com |
 | `ClipDomain` | `babaclips.com` | Used for new links |
 | `DistributionId` | empty | Lets `.\site publish` clear CloudFront's old copies. It's under Outputs of the stack in CloudFormation |

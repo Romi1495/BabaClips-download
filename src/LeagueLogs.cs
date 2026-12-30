@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace BabaClips;
@@ -9,23 +10,27 @@ namespace BabaClips;
 /// <param name="Platform">Riot's name for the server, like NA1.</param>
 /// <param name="RiotId">Your name and tag at the time, like Name#TAG.</param>
 /// <param name="Account">Stays the same when you change your name.</param>
-/// <param name="OnDeepLol">Whether DeepLoL has it. Null until it has been asked, see <see cref="DeepLol"/>.</param>
-public sealed record LeagueMatch(string Game, string Platform, string RiotId, string Account, bool? OnDeepLol = null)
+/// <param name="Start">When League started, which OP.GG has too, give or take a few seconds.</param>
+/// <param name="OpGg">The end of its address on OP.GG, once found, see <see cref="BabaClips.OpGg"/>.</param>
+public sealed record LeagueMatch(string Game, string Platform, string RiotId, string Account, DateTime? Start = null, string? OpGg = null)
 {
-    /// <summary>The match on DeepLoL, or null for a server it doesn't have.</summary>
-    /// <param name="riotId">Your name now. DeepLoL finds you by that, not by an old one.</param>
-    public string? PageOnDeepLol(string riotId)
+    /// <summary>The match on OP.GG, or your profile there if the match hasn't been found, or null for a server it doesn't have.</summary>
+    /// <param name="riotId">Your name now. OP.GG finds you by that, not by an old one.</param>
+    public string? PageOnOpGg(string riotId)
     {
-        var region = Platform switch
-        {
-            "NA1" => "na", "EUW1" => "euw", "EUN1" => "eun", "KR" => "kr", "JP1" => "jp", "OC1" => "oce", "BR1" => "br",
-            "LA1" => "lan", "LA2" => "las", "TR1" => "tr", "RU" or "RU1" => "ru", "SG2" => "sea", "TW2" => "tw", "VN2" => "vn", "ME1" => "me",
-            _ => null,
-        };
         var tag = riotId.LastIndexOf('#');
-        return region is null || tag < 1 ? null
-            : $"https://www.deeplol.gg/summoner/{region}/{Uri.EscapeDataString(riotId[..tag])}-{Uri.EscapeDataString(riotId[(tag + 1)..])}/matches/{Platform}_{Game}";
+        return Region is null || tag < 1 ? null
+            : $"https://op.gg/lol/summoners/{Region}/{Uri.EscapeDataString(riotId[..tag])}-{Uri.EscapeDataString(riotId[(tag + 1)..])}{(OpGg is null ? "" : $"/matches/{OpGg}")}";
     }
+
+    /// <summary>What OP.GG calls the server.</summary>
+    [JsonIgnore]
+    public string? Region => Platform switch
+    {
+        "NA1" => "na", "EUW1" => "euw", "EUN1" => "eune", "KR" => "kr", "JP1" => "jp", "OC1" => "oce", "BR1" => "br",
+        "LA1" => "lan", "LA2" => "las", "TR1" => "tr", "RU" or "RU1" => "ru", "SG2" => "sg", "TW2" => "tw", "VN2" => "vn", "ME1" => "me",
+        _ => null,
+    };
 }
 
 /// <summary>
@@ -73,11 +78,14 @@ internal static partial class LeagueLogs
         var logs = new List<(DateTime Start, DateTime End, string Log)>();
         if (Folder() is not { } folder || !Directory.Exists(folder)) return logs;
         foreach (var match in new DirectoryInfo(folder).EnumerateDirectories())
-            if (DateTime.TryParseExact(match.Name, "yyyy-MM-ddTHH-mm-ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var start)
-                && match.EnumerateFiles("*_r3dlog.txt").FirstOrDefault() is { } log)
+            if (StartOf(match.Name) is { } start && match.EnumerateFiles("*_r3dlog.txt").FirstOrDefault() is { } log)
                 logs.Add((start, log.LastWriteTimeUtc, log.FullName));
         return logs;
     }
+
+    /// <summary>A log's folder is named after the time League started, in UTC here.</summary>
+    private static DateTime? StartOf(string folder) =>
+        DateTime.TryParseExact(folder, "yyyy-MM-ddTHH-mm-ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var start) ? start : null;
 
     private static Played? Match(string log)
     {
@@ -105,8 +113,8 @@ internal static partial class LeagueLogs
                 }
                 if (own is null) continue;
                 if (own.Groups[2].Value.StartsWith("TFT", StringComparison.OrdinalIgnoreCase)) return Read[log] = null;
-                // Arena has 18 players and the Practice Tool one. DeepLoL has neither, so they don't get a match.
-                var league = game is null or "0" || platform is null || players != 10 ? null : new LeagueMatch(game, platform, own.Groups[1].Value, account ?? "");
+                // No site has the Practice Tool, where you're alone.
+                var league = game is null or "0" || platform is null || players < 2 ? null : new LeagueMatch(game, platform, own.Groups[1].Value, account ?? "", StartOf(Path.GetFileName(Path.GetDirectoryName(log)!)));
                 return Read[log] = new(NameOf(own.Groups[2].Value), League: league);
             }
         }

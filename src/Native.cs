@@ -244,7 +244,9 @@ internal static class Native
         finally { CloseHandle(process); }
     }
 
-    public static string? ProcessExe(uint pid)
+    public static string? ProcessExe(uint pid) => Path.GetFileName(ProcessPath(pid));
+
+    public static string? ProcessPath(uint pid)
     {
         // The limited right is granted even for games protected by kernel anti-cheat.
         var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
@@ -253,7 +255,7 @@ internal static class Native
         {
             var sb = new StringBuilder(1024);
             var size = (uint)sb.Capacity;
-            return QueryFullProcessImageNameW(h, 0, sb, ref size) ? Path.GetFileName(sb.ToString()) : null;
+            return QueryFullProcessImageNameW(h, 0, sb, ref size) ? sb.ToString() : null;
         }
         finally { CloseHandle(h); }
     }

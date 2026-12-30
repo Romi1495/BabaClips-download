@@ -118,7 +118,11 @@ internal static partial class Storage
         }
 
         if (delete)
-            try { Bookmarks.Remove(gone.Select(i => i.File.Name).ToList()); }
+            try
+            {
+                Bookmarks.Remove(gone.Select(i => i.File.Name).ToList());
+                GameEvents.Remove(gone.Select(i => i.File.Name));
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // they only take a few bytes
 
         long Left(Func<Item, bool> which) => items.Where(i => !gone.Contains(i) && which(i)).Sum(i => i.Bytes);

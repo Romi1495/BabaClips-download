@@ -26,18 +26,13 @@ internal static class Titles
             {
                 var name = Characters.NameOf(path);
                 var known = all.TryGetValue(name, out var before);
-                var clean = string.Join(' ', title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-                if (clean.Length > Longest) clean = clean[..(char.IsHighSurrogate(clean[Longest - 1]) ? Longest - 1 : Longest)];
+                var clean = Clean(title);
                 if (before == clean || (known && !replace) || (!known && clean == "")) continue;
                 all[name] = clean;
                 changed = true;
             }
-            if (!changed) return false;
-            Directory.CreateDirectory(Settings.DataFolder);
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(all));
-            File.Move(tmp, FilePath, overwrite: true);
-            return true;
+            if (changed) Write(all);
+            return changed;
         }
     }
 
@@ -46,6 +41,33 @@ internal static class Titles
     public static void CopyToTrim(string original, string trim)
     {
         if (Load().TryGetValue(Characters.NameOf(original), out var title)) Set(trim, title);
+    }
+
+    /// <summary>For a title you typed just before trimming: the trim gets it, and the original what it was called before, if anything.</summary>
+    public static void MoveToTrim(string original, string trim, string title, string? before)
+    {
+        lock (OneAtATime)
+        {
+            var all = Read();
+            all[Characters.NameOf(trim)] = Clean(title);
+            if (before is null) all.Remove(Characters.NameOf(original));
+            else all[Characters.NameOf(original)] = Clean(before);
+            Write(all);
+        }
+    }
+
+    private static string Clean(string title)
+    {
+        var clean = string.Join(' ', title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return clean.Length <= Longest ? clean : clean[..(char.IsHighSurrogate(clean[Longest - 1]) ? Longest - 1 : Longest)];
+    }
+
+    private static void Write(Dictionary<string, string> all)
+    {
+        Directory.CreateDirectory(Settings.DataFolder);
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(all));
+        File.Move(tmp, FilePath, overwrite: true);
     }
 
     private static Dictionary<string, string> Read()

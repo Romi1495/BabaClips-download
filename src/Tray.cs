@@ -35,6 +35,7 @@ internal sealed class Tray
     private bool _bookmarks;         // it records everything, so the clip key adds bookmarks
     private bool _hotkeysPaused;     // while a new key is being chosen in the clip window
     private uint _gamePid, _skipPid;
+    private string? _gameProgram; // where the game is on the drive
     private bool _ready, _recording, _quitting, _stoppedByUser;
     private string _lastExe = "", _lastStatus = "";
     private string? _problem; // why capture ended by itself, shown in the clip window until the game closes or capture works again
@@ -254,6 +255,7 @@ internal sealed class Tray
         if (!again) _announced = false;
         _problem = null;
         _gamePid = pid;
+        _gameProgram = pid == 0 ? null : ProcessPath(pid);
         _engineFingerprint = _settings.CaptureFingerprint();
         _bookmarks = _settings.RecordFullSessions;
         _hearsEverything = target.Kind != "window" || _settings.DesktopSound;
@@ -528,6 +530,7 @@ internal sealed class Tray
         if (restart is not null && _skipPid == 0) StartCapture(restart, _gamePid, again: true);
         else
         {
+            if (_gameProgram is { } program) _ = Task.Run(() => GameIcons.KeepFromProgram(Uploader.ProgramName(Path.GetFileName(program)), program));
             CleanUp();
             OnForeground(GetForegroundWindow()); // a new game may have opened meanwhile
         }

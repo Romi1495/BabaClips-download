@@ -95,6 +95,19 @@ internal static partial class Characters
         return played.Select(p => p.Character).Distinct().ToArray() is [var only] ? [played is [var match] ? new(only, League: match.League, Deadlock: match.Deadlock) : new(only)] : null;
     }
 
+    /// <summary>What a clip without a title is called, like "Jhin 10/0/6", or null if nobody is known. A match split into rounds counts once.</summary>
+    public static string? Describe(IReadOnlyList<Played> played)
+    {
+        var matches = played.GroupBy(p => p.Match is null ? (object)p : p.Match).Select(rounds =>
+        {
+            var names = rounds.Select(p => p.Character).Distinct().ToArray();
+            var scored = rounds.Where(p => p.Kills is not null).ToArray();
+            return string.Join(", ", names.Take(3)) + (names.Length > 3 ? $" +{names.Length - 3}" : "")
+                + (scored.Length == 0 ? "" : $" {scored.Sum(p => p.Kills)}/{scored.Sum(p => p.Deaths)}/{scored.Sum(p => p.Assists)}");
+        }).Distinct().ToArray();
+        return matches.Length == 0 ? null : string.Join(", ", matches.Take(3)) + (matches.Length > 3 ? $" +{matches.Length - 3}" : "");
+    }
+
     public static string NameOf(string path) => path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
 
     public static bool IsSession(string path) => NameOf(path).StartsWith("Session ", StringComparison.OrdinalIgnoreCase);

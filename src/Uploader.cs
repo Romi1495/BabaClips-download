@@ -7,7 +7,8 @@ using System.Text.Json;
 namespace BabaClips;
 
 /// <summary>What a finished upload looks like in uploads.json, keyed by the clip's path.</summary>
-public sealed record UploadedClip(string Url, DateTime UploadedUtc, long Bytes);
+/// <param name="LacksMatch">The match wasn't found yet when the clip was shared, so its page can still get a button for it. See <see cref="MatchLinks"/>.</param>
+public sealed record UploadedClip(string Url, DateTime UploadedUtc, long Bytes, bool LacksMatch = false);
 
 /// <summary>
 /// Puts a clip on the web: v/ID.mp4, t/ID.jpg, d/ID.json with its title and date, and a small page at
@@ -16,6 +17,7 @@ public sealed record UploadedClip(string Url, DateTime UploadedUtc, long Bytes);
 public sealed class Uploader(AwsAccount account, Settings settings)
 {
     private readonly string domain = settings.ClipDomain;
+    private readonly bool matchLinks = settings.MatchLinks;
     private readonly int limitGb = account.LimitGb(settings);
     private const long GB = 1_000_000_000;
     private const string OneDay = "public, max-age=86400"; // so a removed clip is gone everywhere within a day
@@ -29,6 +31,7 @@ public sealed class Uploader(AwsAccount account, Settings settings)
         var aws = new Aws(account.AccessKeyId, account.SecretAccessKey, account.Bucket);
 
         var (info, made) = (Mp4.Read(path), File.GetCreationTime(path)); // now, because the clip can move to another folder during the upload
+        var findMatch = matchLinks && MatchLinks.Covers(path) ? MatchLinks.FindAsync(path) : null; // during the upload, so it takes no extra time
         var video = info is { Hevc: true } ? await Playable.MakeAsync(path, preparing ?? (_ => { }), cancel) : path;
         if (info is { Hevc: true }) thumbnail ??= await Playable.PictureAsync(path);
         await using var upload = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None,
@@ -58,15 +61,16 @@ public sealed class Uploader(AwsAccount account, Settings settings)
             await aws.PutAsync($"t/{id}.jpg", "image/jpeg", OneDay, new MemoryStream(thumbnail), null, cancel);
 
         var game = GameName(path);
+        var match = findMatch is null ? null : await findMatch;
         var page = new ClipPage(string.IsNullOrWhiteSpace(title) ? $"{game} clip" : title, game, made,
-            info?.Width ?? 1920, info?.Height ?? 1080, thumbnail is not null);
+            info?.Width ?? 1920, info?.Height ?? 1080, thumbnail is not null, match);
         await Site.PutPageAsync(aws, domain, id, page, await Site.TemplateAsync(aws, cancel), cancel);
 
         var total = (stored + upload.Length) / (double)GB;
         var warning = limitGb > 0 && total > limitGb * 0.75
             ? $"{total:0.#} GB of your {limitGb} GB for shared clips is used" + (account.IsFriend ? "." : $", about ${total * 0.023:0.00} a month.")
             : null;
-        return (new UploadedClip($"https://{domain}/{id}", DateTime.UtcNow, upload.Length), warning);
+        return (new UploadedClip($"https://{domain}/{id}", DateTime.UtcNow, upload.Length, LacksMatch: findMatch is not null && match is null), warning);
     }
 
     /// <summary>Takes a shared clip offline. The page goes first, so the link stops working right away.</summary>

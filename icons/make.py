@@ -1,4 +1,4 @@
-"""Makes the .ico files from cat.jpg. Only needed after changing the photo, a size or a colour.
+"""Makes the .ico files, the installer's pictures and the website's icon from cat.jpg. Only needed after changing the photo, a size or a colour.
 
     pip install pillow
     python icons/make.py
@@ -79,3 +79,5 @@ for state in STATES:
 # The installer: in the corner, and beside the text on its last page.
 app(256).save(HERE / "setup.png")
 PHOTO.resize((772, 772), Image.LANCZOS).crop((190, 0, 593, 772)).save(HERE / "setup-side.png")
+# The website shows it 16 to 28 pixels wide, so this is enough for sharp phone screens.
+app(96).save(HERE.parent / "cloud" / "site" / "icon.png", optimize=True)

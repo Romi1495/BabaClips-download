@@ -22,7 +22,7 @@
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
     <EmbeddedResource Include="src/ui/*" LogicalName="ui.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="icons/*.ico" LogicalName="icons.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="icons/*.ico;icons/games.txt.gz" LogicalName="icons.%(Filename)%(Extension)" />
     <EmbeddedResource Include="sounds/*.wav" LogicalName="sounds.%(Filename)%(Extension)" />
     <EmbeddedResource Include="cloud/site/*" LogicalName="site.%(Filename)%(Extension)" />
     <ProjectReference Include="external/ObsKit.NET/src/ObsKit.NET/ObsKit.NET.csproj" />

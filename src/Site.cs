@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 namespace BabaClips;
 
 /// <summary>What a clip's page needs to know. Kept in the bucket as d/ID.json so pages can be redrawn later.</summary>
-public sealed record ClipPage(string Title, string Game, DateTime Date, int Width, int Height, bool HasImage);
+public sealed record ClipPage(string Title, string Game, DateTime Date, int Width, int Height, bool HasImage, ClipMatch? Match = null);
 
 /// <summary>
 /// The website: the files in cloud/site, plus one page per clip made from cloud/site/clip.html.
@@ -41,8 +41,10 @@ internal static partial class Site
             ["video"] = $"{origin}/v/{id}.mp4",
             ["image"] = $"{origin}/t/{id}.jpg",
         };
+        if (page.Match?.Link is { } match) (values["match"], values["match_site"], values["match_icon"]) = (match.Page, match.Site, match.Icon);
         var lines = Comment().Replace(template, "").Split('\n')
-            .Where(line => page.HasImage || !line.Contains("{{image}}"));
+            .Where(line => page.HasImage || !line.Contains("{{image}}"))
+            .Where(line => values.ContainsKey("match") || !line.Contains("{{match}}"));
         return Placeholder().Replace(string.Join('\n', lines),
             m => values.TryGetValue(m.Groups[1].Value, out var value) ? WebUtility.HtmlEncode(value) : m.Value);
     }
@@ -378,7 +380,7 @@ internal static partial class Site
                 {
                     var info = _clip is null ? null : Mp4.Read(_clip);
                     var game = _clip is null ? "Your game" : Uploader.GameName(_clip);
-                    var page = new ClipPage($"{game} clip", game, DateTime.Now, info?.Width ?? 1920, info?.Height ?? 1080, HasImage: false);
+                    var page = new ClipPage($"{game} clip", game, DateTime.Now, info?.Width ?? 1920, info?.Height ?? 1080, HasImage: false, _clip is null ? null : MatchLinks.Known(_clip));
                     var html = Render(await File.ReadAllTextAsync(Path.Combine(folder, Template)), Settings.Load().ClipDomain, Id, page, origin: "");
                     await Send(c, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(html + Tools));
                     return;

@@ -1,0 +1,154 @@
+/* Only the home page uses this file. The clip pages have style.css. */
+
+/* Both fonts are free under the SIL Open Font License, https://openfontlicense.org. Only the Latin letters are in here. */
+@font-face { font-family: "Barlow Condensed"; font-weight: 800; font-display: swap; src: url(/fonts/barlow-condensed-800.woff2) format("woff2") }
+@font-face { font-family: Inter; font-weight: 400 700; font-display: swap; src: url(/fonts/inter.woff2) format("woff2") }
+
+:root {
+  color-scheme: dark;
+  scroll-behavior: smooth;
+  /* Nord, https://www.nordtheme.com, with a darker night around it */
+  --night: #171b24;
+  --background: #1f2430;
+  --panel: #2e3440;
+  --raised: #3b4252;
+  --text: #eceff4;
+  --quiet: #d8dee9;
+  --frost: #88c0d0;
+  --yellow: #ebcb8b;
+  --green: #a3be8c;
+  --purple: #c9a0dc;
+  --red: #e08a93;
+  /* From the window's edge to the text, which is 81rem wide at most */
+  --edge: max(1rem, 5vw, (100% - 81rem) / 2);
+}
+
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--background); color: var(--text); font: 1.125rem/1.6 Inter, system-ui, sans-serif }
+h1, h2, p, ul, figure { margin: 0 }
+ul { padding: 0; list-style: none }
+img { display: block; max-width: 100%; height: auto }
+a { color: var(--frost) }
+h1, h2, .brand, .games ul { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 800 }
+h2 { font-size: clamp(2.625rem, 5vw, 4.5rem); line-height: .95; text-wrap: balance }
+svg { flex: none; width: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; border-radius: 4px }
+
+.download { display: inline-flex; align-items: center; gap: .75rem; min-height: 3.75rem; padding: 0 1.875rem; border-radius: 10px; background: var(--frost); color: var(--background); font-size: 1.1875rem; font-weight: 700; text-decoration: none; transition: background .15s }
+.download:hover { background: var(--text) }
+.download svg { stroke-width: 2.4 }
+
+/* ---- the first screen ---- */
+header { position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: space-between; gap: 3rem; min-height: 53.75rem; padding: 1.5rem var(--edge) 4rem; overflow: hidden }
+.backdrop { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: 62% 60% }
+/* Dark behind the text, however wide the window is, and behind the links. At the bottom, the page's own colour. */
+header::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #17112af2, #17112ac9 calc(var(--edge) + 26rem), #17112a00 calc(var(--edge) + 51rem)), linear-gradient(#17112ab3, #17112a00 7rem), linear-gradient(0deg, var(--background), #1f243000 22%) }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 2rem }
+.brand { display: flex; align-items: center; gap: .75rem; color: inherit; font-size: 1.5rem; text-decoration: none }
+.brand img { border-radius: 10px }
+nav { display: flex; gap: 2rem }
+nav a { display: flex; align-items: center; min-height: 2.75rem; color: inherit; font-size: 1.0625rem; font-weight: 600; text-decoration: none; text-shadow: 0 0 .5rem #17112a }
+nav a:hover { text-decoration: underline; text-underline-offset: .3em; text-decoration-thickness: 2px }
+
+.pitch { display: grid; gap: 1.5rem; justify-items: start; max-width: 43.75rem }
+.pitch h1 { font-size: clamp(3.5rem, 7.6vw, 7rem); line-height: .9; text-wrap: balance }
+.pitch p { max-width: 33em; font-size: 1.25rem; line-height: 1.55 }
+kbd { padding: .125rem .6875rem; border-radius: 6px; background: var(--yellow); color: var(--background); font: 700 1.125rem Inter, system-ui, sans-serif; box-shadow: 0 3px 0 #a98b4d }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem }
+.get span { font-size: 1rem; line-height: 1.5 }
+
+/* Like the app's own, which slides in from the left too */
+.popup { display: grid; grid-template-columns: auto auto; column-gap: .75rem; align-items: center; padding: .75rem 1.25rem .75rem .875rem; border-radius: 10px; background: var(--panel); line-height: 1.35; box-shadow: 0 .625rem 1.875rem #0007 }
+.popup svg { grid-row: span 2; width: 2rem; padding: .375rem; border-radius: 50%; background: var(--green); color: var(--panel); stroke-width: 3.5 }
+.popup b { font-size: 1rem }
+.popup span { font-size: .875rem; color: var(--quiet) }
+@media (prefers-reduced-motion: no-preference) {
+  .popup { animation: arrive .25s .5s cubic-bezier(.1, .7, .3, 1) backwards }
+  @keyframes arrive { from { opacity: 0; translate: -3rem } }
+}
+
+/* ---- the message ---- */
+.message { display: grid; grid-template-columns: 1fr 1fr; padding-inline: var(--edge); background: linear-gradient(90deg, var(--frost) 50%, var(--night) 0) }
+.message > div { display: grid; align-content: start; gap: 2.25rem; padding-block: 5.5rem }
+.message > div:first-child { padding-right: 4vw; color: var(--background) }
+.message > div:last-child { padding-left: 4vw }
+.message h2 { font-size: clamp(4rem, 8.4vw, 7.75rem); line-height: .88 }
+.message ul { display: grid; gap: .875rem; font-size: 1.3125rem; font-weight: 600; line-height: 1.35 }
+.message li { display: flex; align-items: center; gap: .875rem; min-height: 2rem }
+.message svg { stroke-width: 2.8 }
+.message > div:last-child svg { color: var(--red) }
+s { color: var(--quiet); text-decoration-color: var(--red) }
+.message p { max-width: 30em; color: var(--quiet) }
+
+.games { display: flex; flex-wrap: wrap; align-items: baseline; gap: .625rem 2rem; padding: 2rem var(--edge) 2.5rem; color: var(--quiet) }
+.games p { font-size: 1.0625rem; font-weight: 500 }
+.games ul { display: flex; flex-wrap: wrap; gap: .25rem 2rem; color: var(--text); font-size: 1.6875rem; line-height: 1.3 }
+
+/* ---- what friends say, and the feature that answers it ---- */
+.features { display: grid; gap: 6.5rem; padding: 4.5rem var(--edge) 6rem; background: var(--panel) }
+.features article { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 2.5rem 5rem }
+.features article:nth-child(even) > :last-child { order: -1 }
+.features h2 { margin: 1rem 0 .75rem; font-size: clamp(2.375rem, 4vw, 3.5rem); line-height: 1 }
+.features p { max-width: 34em; color: var(--quiet) }
+q { display: block; width: fit-content; padding: .625rem 1.125rem; border-radius: 1.125rem 1.125rem 1.125rem .25rem; background: var(--text); color: var(--background); font-weight: 600; line-height: 1.5 }
+
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem }
+.cards figure { overflow: hidden; border-radius: 12px; background: var(--raised) }
+.cards figure > div { position: relative }
+.cards figure > div span { position: absolute; right: .5rem; bottom: .5rem; padding: .125rem .5rem; border-radius: 5px; background: #1c212bdd; font-size: .875rem; line-height: 1.5 }
+.cards figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .75rem .875rem .875rem; font-size: .9375rem; color: var(--quiet) }
+.cards b { flex: 1 0 calc(100% - 5rem); color: var(--text); font-size: 1.0625rem }
+.tag, .type { padding: 0 .5rem; border-radius: 5px; font-size: .8125rem; font-weight: 600; line-height: 1.5rem }
+.tag { border: 1px solid }
+.lol .tag { color: var(--yellow) }
+.siege .tag { color: var(--frost) }
+.type { background: var(--purple); color: var(--panel); font-weight: 700 }
+
+.mix { display: grid; gap: 1.5rem; padding: 1.75rem 1.25rem; border-radius: 14px; background: var(--raised); font-size: 1rem; line-height: 1.5; box-shadow: 0 1rem 2.5rem #0004 }
+.mix div { display: grid; grid-template-columns: 1.5rem 6rem 1fr 3rem; align-items: center; gap: .625rem }
+.mix svg { color: var(--quiet); stroke-width: 1.8 }
+.mix span { font-weight: 600 }
+.mix span:last-child { text-align: right; font-weight: 400; font-variant-numeric: tabular-nums }
+.mix i { position: relative; height: .375rem; border-radius: 1rem; background: linear-gradient(90deg, #81a1c1 var(--at), #4c566a 0) }
+.mix i::after { content: ""; position: absolute; top: -.375rem; left: calc(var(--at) - .5625rem); width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--text) }
+
+.film { position: relative; margin-top: 2rem }
+.film img { width: 100%; height: 7rem; object-fit: cover; border-radius: 8px }
+.film i { position: absolute; top: -.5rem; bottom: -.5rem; left: 47%; width: 5px; border-radius: 3px; background: var(--text); box-shadow: 0 0 .5rem #000a }
+.ribbon { position: absolute; top: -1.8125rem; left: calc(var(--at) - .75rem); fill: var(--purple); color: var(--purple) }
+
+.montage { display: flex; align-items: center; gap: .5rem }
+.montage img { flex: 1 1 0; width: 0; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px }
+.montage b { font-size: 1.625rem; line-height: 1 }
+
+.shared { display: grid; justify-items: start; gap: .875rem }
+.shared div { position: relative }
+.shared img { border-radius: 12px }
+.shared div svg { position: absolute; inset: 0; margin: auto; width: 4.75rem; height: 4.75rem; padding: 1.25rem; border-radius: 50%; background: var(--text); color: var(--background); fill: currentColor }
+.shared span { display: flex; align-items: center; gap: .75rem; padding: .875rem 1rem; border-radius: 10px; background: var(--background); color: var(--green); font-size: 1rem; font-weight: 600; line-height: 1.4 }
+
+/* ---- the end ---- */
+.import, .install { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem 5rem; padding: 4.5rem var(--edge) }
+.import { align-items: center; background: var(--yellow); color: var(--background); font-size: 1.1875rem }
+.install { padding-block: 5rem; color: var(--quiet) }
+.install h2 { margin-bottom: 1.5rem; color: var(--text) }
+
+footer { display: grid; gap: 1rem; padding: 1.75rem var(--edge); background: var(--night); color: var(--quiet); font-size: .9375rem }
+footer p:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem 2rem }
+footer p + p { max-width: 70em; font-size: .8125rem }
+
+/* ---- narrower windows and phones ---- */
+@media (max-width: 60rem) {
+  .message, .features article, .import, .install { grid-template-columns: minmax(0, 1fr) }
+  .message { padding: 0; background: none }
+  .message > div:first-child, .message > div:last-child { padding: 4.5rem var(--edge) }
+  .message > div:first-child { background: var(--frost) }
+  .message > div:last-child { background: var(--night) }
+  .features { gap: 5rem }
+  .features article:nth-child(even) > :last-child { order: 0 }
+}
+@media (max-width: 44rem) {
+  nav { display: none }
+  .download { gap: .5rem; padding: 0 1rem }
+  header::before { background: linear-gradient(#141826c0, #141826d9 45%, #141826e0 70%, #14182600) }
+}

@@ -140,7 +140,8 @@ internal static class Engine
         var recordingOn = false;
         string? failure = null;
 
-        using var league = LeagueGame.Is(target.Exe) ? new LeagueGame(() => Volatile.Read(ref recordingOn)) : null;
+        using var league = LeagueGame.Is(target.Exe) ? new LeagueGame(() => Volatile.Read(ref recordingOn),
+            () => Volatile.Read(ref recordingOn) && recording.Path is { } path ? (path, Recorded()) : null) : null;
 
         // Goes on to the next encoder, when this one never started. Both outputs share it.
         bool NextEncoder()
@@ -234,11 +235,14 @@ internal static class Engine
         void RecordingSaved()
         {
             Remember(recording.Path, league?.Played);
+            if (league?.Summary is { } summary) Console.WriteLine(summary);
             Send("recording-saved", Native(recording.Path ?? ""));
         }
 
-        // The moment is how much video the recording has so far, not the time on the clock: that stays right however
-        // long OBS took to start. It's on disk right away, so a crash can't take it.
+        // How much video there is so far, in seconds. Unlike the time on the clock, that's right however long OBS took to start.
+        double Recorded() => recording.TotalFrames / (double)settings.Fps;
+
+        // It's on disk right away, so a crash can't take it.
         void AddBookmark()
         {
             if (!recordingOn)
@@ -246,7 +250,7 @@ internal static class Engine
                 Send("bookmark-failed", "Nothing is being recorded");
                 return;
             }
-            var at = recording.TotalFrames / (double)settings.Fps;
+            var at = Recorded();
             try
             {
                 Bookmarks.Add(recording.Path!, at);

@@ -58,6 +58,9 @@ public sealed class Settings
     /// <summary>Also delete full recordings this many days after they were made. 0 doesn't. Never touches clips or shared recordings.</summary>
     public int KeepSessionsDays { get; set; } = 0;
 
+    /// <summary>Show what happened in the match above the filmstrip. It's saved either way.</summary>
+    public bool ShowGameEvents { get; set; } = true;
+
     public string ClipHotkey { get; set; } = "Tilde";
     public string RecordHotkey { get; set; } = "Ctrl+F9";
 
@@ -79,6 +82,12 @@ public sealed class Settings
     /// called DeadlockLookup while it was off by default, so files that saved that "off" don't keep it off.
     /// </summary>
     public bool DeadlockNames { get; set; } = true;
+
+    /// <summary>
+    /// Shared League and Deadlock clips get a button that opens the match on OP.GG or Statlocker. Whoever has the link can then
+    /// find your account. Sharing also asks OP.GG for the match, which sends it your Riot ID.
+    /// </summary>
+    public bool MatchLinks { get; set; } = true;
 
     /// <summary>Where uploaded clips live. Changing it doesn't move links you've already shared.</summary>
     public string ClipDomain { get; set; } = "babaclips.com";

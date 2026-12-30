@@ -29,6 +29,8 @@
   --on: var(--nord14);      /* shared, switched on, ready */
   --combined: var(--nord12); /* several clips in one */
   --session: var(--nord15); /* full recordings, and the bookmarks in them */
+  --ours: var(--nord8);     /* what you or your team did in a match */
+  --theirs: color-mix(in srgb, var(--nord11) 75%, white); /* what was done to you */
   --danger: color-mix(in srgb, var(--nord11) 72%, white);
   --live: var(--nord11);    /* recording right now */
   --problem: var(--nord13); /* something went wrong */
@@ -58,15 +60,15 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 /* ---- title bar ---- */
 
 /* Only in our own window, which has none. In a browser window this stays hidden. */
-:root.framed { --bar: 2.25rem }
-#window { grid-area: 1 / 1 / 2 / -1; display: flex; align-items: center; background: linear-gradient(to right, var(--shelf) var(--shelf-width), transparent 0); app-region: drag }
-#window img { width: 1.25rem; height: 1.25rem; margin: 0 .5rem 0 .875rem; border-radius: 3px }
-#window span { flex: 1; font-weight: 600; font-size: .8125rem }
-#window button { display: grid; place-items: center; width: 2.875rem; height: 100%; padding: 0; border-radius: 0; background: none; color: var(--ink); app-region: no-drag }
+:root.framed { --bar: 2.75rem }
+#window { grid-area: 1 / 1 / 2 / -1; display: flex; align-items: center; background: var(--shelf); app-region: drag }
+#window img { width: 1.75rem; height: 1.75rem; margin: 0 .75rem 0 1rem; border-radius: 5px }
+#window > span { flex: 1; font-weight: 600; font-size: 1rem }
+#window button { app-region: no-drag; display: grid; place-items: center; width: 3rem; height: 100%; padding: 0; border-radius: 0; background: none; color: var(--ink) }
 #window button[data-does=minimize]:hover { background: var(--nord13); color: var(--dark) }
 #window button[data-does=maximize]:hover { background: var(--nord14); color: var(--dark) }
 #window button[data-does=close]:hover { background: var(--nord11); color: var(--ink) }
-#window svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; overflow: visible }
+#window [data-does] svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1; overflow: visible }
 #window .back, .maximized #window .fill { display: none }
 .maximized #window .back { display: inline }
 /* The page covers the edge that Windows would resize by, so these stand in for it. */
@@ -78,57 +80,58 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 
 /* ---- shelf ---- */
 
-/* What's happening right now */
-#status { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; margin: .5rem .75rem .75rem; padding: .5rem .5rem .5rem .75rem; border-radius: 6px; background: var(--panel) }
+/* What's happening right now. It floats over the clips, with the sharing line and the update above it when there are any. Their
+   backgrounds have to be solid, because the clips scroll by behind them. app.js measures it, for the space below the last clip. */
+/* --length is how much of the clips' width it takes, and --shortest keeps the words whole in narrow lists.
+   It's in the middle of the clips. */
+#floating { --length: .85; --shortest: 14.5rem; --clips: calc(100% - 1.5rem - var(--scrollbar, 0px)); --width: min(var(--clips), max(var(--clips) * var(--length), var(--shortest))); --lifted: 0 .375rem 1.25rem #0009; position: absolute; z-index: 2; bottom: 0; left: calc(.75rem + (var(--clips) - var(--width)) / 2); width: var(--width); display: grid; gap: .5rem; padding-bottom: .75rem; pointer-events: none }
+#floating > * { min-width: 0; border-radius: 10px; box-shadow: var(--lifted), inset 0 0 0 1px var(--edge); pointer-events: auto }
+#status { position: relative; display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .5rem .75rem; background: var(--panel) } /* a button has as much space beside it as above it */
 #status i { flex: none; width: .625rem; height: .625rem; border-radius: 50%; background: var(--edge) }
 #status div { flex: 1; min-width: 0; line-height: 1.3 }
-#status b { font-weight: 600 }
+#status b { margin-right: .25rem; font-weight: 600 }
 #status span { display: block; font-size: .75rem; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-#status time { margin-left: .25rem; font: .9375rem/1 var(--figures); font-variant-numeric: tabular-nums }
+#status time { font: .9375rem/1 var(--figures); font-variant-numeric: tabular-nums }
 #status button { height: 1.75rem; padding: 0 .625rem; font-size: .8125rem }
 #status.ready i { background: var(--on) }
-#status.problem { flex-wrap: wrap; background: color-mix(in srgb, var(--problem) 20%, var(--shelf)); box-shadow: inset 0 0 0 1px var(--problem) }
+#status.problem { flex-wrap: wrap; background: color-mix(in srgb, var(--problem) 20%, var(--shelf)); box-shadow: var(--lifted), inset 0 0 0 1px var(--problem) }
 #status.problem i { background: var(--problem) }
+#status.problem div { min-width: min(12rem, 100% - 1.5rem) } /* the button goes below when there's less */
 #status.problem span { color: var(--ink); white-space: normal }
 #status.problem button { margin: 0 0 .25rem 1.25rem; background: var(--problem); color: var(--dark); font-weight: 600 }
 #status.starting i, #status.stopping i { background: var(--trim) }
-#status.recording, #status.finishing { background: color-mix(in srgb, var(--live) 34%, var(--shelf)); box-shadow: inset 0 0 0 1px var(--live) }
+#status.recording, #status.finishing { background: color-mix(in srgb, var(--live) 34%, var(--shelf)); box-shadow: var(--lifted), inset 0 0 0 1px var(--live) }
 #status.recording span, #status.finishing span { color: var(--ink) }
+body:not(.folded) :is(#status.recording, #status.finishing) i { display: none } /* the whole bar is red. Only the strip needs its dot */
 #status.recording i, #status.finishing i { background: var(--live); box-shadow: 0 0 0 2px var(--ink); border-radius: 50% }
-#status.recording i { animation: live 2s ease-in-out infinite }
+/* A glow that comes and goes. Only its opacity changes, which the graphics card does alone, and only while you use this window. */
+#status.recording::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--live) 22%, transparent); box-shadow: 0 0 1.25rem .125rem var(--live), inset 0 0 0 2px var(--live); opacity: 0; pointer-events: none }
+.in-use #status.recording::before { animation: pulse 2.4s ease-in-out infinite }
+#status > * { position: relative } /* in front of the glow */
 #status.recording button { background: var(--ink); color: var(--dark); font-weight: 600 }
-@keyframes live { 50% { opacity: .35 } }
+@keyframes pulse { 50% { opacity: 1 } }
 
 #shelf { grid-row: 2; position: relative; z-index: 1; /* above the shadows next to it */ background: var(--shelf); display: flex; flex-direction: column; min-height: 0; container: shelf / inline-size }
-#above { flex: none }
-/* What the list holds, and the way to Settings and the library. With several clips selected, how many and Clear.
-   The buttons come right after the count, at the same place in every width of the list, so they never move. */
-#top { display: flex; align-items: center; height: 2.25rem; margin: .625rem .5rem 0 .75rem; white-space: nowrap; font-variant-numeric: tabular-nums }
-#top :is(h2, p) { min-width: 0; margin: 0 0 0 .25rem; overflow: hidden; text-overflow: ellipsis; font: 600 1.125rem/1.5 var(--text) }
-#top b { font-weight: inherit }
-#top small { margin-left: .625rem; font-size: .875rem; font-weight: 400; color: var(--soft) }
-#top p small { font-weight: 600 }
-#top button { display: flex; flex: none; align-items: center; gap: .5rem; color: var(--ink) }
-#top h2 { flex: none; margin-right: .5rem }
-#top :is(#fold, #unselect) { margin-left: auto }
-#top svg { width: 1.125rem; height: 1.125rem; fill: var(--next) }
-#top :is(#fold, #expand) svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: var(--next); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
-#unselect svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round }
+#above { flex: none; position: relative; --gap: .75rem; --fold: 2.5rem; display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); gap: .375rem; margin: .75rem .75rem var(--gap) }
+#batch { grid-column: 1 / -1 }
+/* The clips end below that empty space, however far they're scrolled, and fade out there. It stops short of the scroll bar. */
+#above::after { content: ""; position: absolute; z-index: 1; inset: calc(100% + var(--gap)) -.25rem auto -.75rem; height: 1rem; background: linear-gradient(var(--shelf), transparent); pointer-events: none }
 /* --tone is the colour of the game or type, the same as its tag in the list. */
-#filters { --glass: 2.25rem; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) var(--glass); gap: .375rem; width: calc(100% - 1.5rem); margin: .375rem .75rem 0 }
+#filters { --glass: 2.25rem; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) var(--glass); gap: .375rem }
 #filters > button { position: relative; display: flex; align-items: center; gap: .375rem; min-width: 0; height: 3.25rem; padding: 0 .375rem; border-radius: 9px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--edge); text-align: left; line-height: 1.25 }
-#filters > button:hover { background: var(--raised) }
+#filters > button:hover, :is(#open-settings, #expand, #fold):hover:not(:disabled) { background: var(--raised) }
 #filters .picked { background: color-mix(in srgb, var(--tone) 20%, var(--panel)); box-shadow: inset 0 0 0 1px var(--tone) }
 #filters .picked:hover { background: color-mix(in srgb, var(--tone) 28%, var(--panel)) }
 #filters .open, .pick.open { box-shadow: inset 0 0 0 2px var(--next), var(--halo) }
 :is(#filters > button, .pick).open > svg { rotate: 180deg; translate: 0; color: var(--next) }
-#filters span { flex: 1; min-width: 0 }
-#filters b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+#filters > button > span { flex: 1; display: flex; align-items: baseline; gap: .5rem; min-width: 0 }
+#filters b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+#filters b::first-letter { text-transform: uppercase } /* "All games" is "Games" where there's little room */
 #filters small { font-size: .75rem; color: var(--soft); font-variant-numeric: tabular-nums }
+#filters > button small { flex: none; font-size: .8125rem }
 :is(#filters, .menu, .pick, .badge) svg { flex: none; width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
 :is(#filters > button, .pick) > svg { width: 1rem; height: 1rem; color: var(--soft) }
-#filters > button > svg { position: absolute; right: .375rem; bottom: .5rem }
-/* The magnifying glass. It grows leftwards over the two filters, with the glass on its moving edge. A wide list has room for the open field. */
+/* The magnifying glass. It grows leftwards over the two filters, with the glass on its moving edge. In a wide list the filters make room for it instead. */
 #filters > button { transition: background-color .12s, box-shadow .2s, opacity .2s, scale .25s }
 #filters > button > svg { transition: rotate .3s cubic-bezier(.3, 1.6, .5, 1), color .2s }
 .searching > button { opacity: 0; visibility: hidden; scale: .94; transition: opacity .2s, scale .25s, visibility 0s .2s }
@@ -154,7 +157,6 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #find::placeholder { color: var(--soft); opacity: 1; font-weight: 400 }
 #search p { display: flex; align-items: center; gap: .375rem; min-width: 0; height: 1.125rem; margin: 0 }
 #search small { flex: none }
-#search > div > small { display: none }
 /* A filter that's on, and still counts */
 #search p button { flex: 0 1 auto; display: flex; align-items: center; gap: .125rem; min-width: 0; height: 1.125rem; padding: 0 .1875rem 0 .375rem; border-radius: 4px; background: color-mix(in srgb, var(--tone) 20%, var(--panel)); box-shadow: inset 0 0 0 1px var(--tone); font-size: .75rem; line-height: 1 }
 #search p button:hover { background: color-mix(in srgb, var(--tone) 40%, var(--panel)) }
@@ -164,9 +166,18 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #no-hits p { margin: 0 0 .75rem }
 #no-hits button { color: var(--ink) }
 #shelf:has(#no-hits:not([hidden])) #list { display: none }
-/* Takes the place of the filters while more than one clip is selected, at the same height, so the list doesn't move. */
-#batch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; width: calc(100% - 1.5rem); margin: .375rem .75rem 0 }
-#batch button { display: grid; place-items: center; align-content: center; gap: .0625rem; height: 3.25rem; padding: 0; border-radius: 9px; font-size: .8125rem; font-weight: 600; line-height: 1.25 }
+/* Takes the place of the filters while more than one clip is selected, at the same height, so the list doesn't move: how many there
+   are, what to do with them, and the way out where the button that hides the list was. */
+#batch { display: grid; grid-template: "count share combine delete clear" 3.25rem / auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) var(--fold); gap: .375rem; font-variant-numeric: tabular-nums }
+#batch p { grid-area: count; align-self: center; display: grid; min-width: 4rem; margin: 0 .25rem; line-height: 1.25; white-space: nowrap }
+#batch p b { font-weight: 600 }
+#batch p small { font-size: .75rem; font-weight: 600; color: var(--soft) }
+#share-all { grid-area: share }
+#combine { grid-area: combine }
+#delete-all { grid-area: delete }
+#unselect { grid-area: clear }
+#batch button { display: grid; place-items: center; align-content: center; gap: .0625rem; height: auto; padding: 0; border-radius: 9px; font-size: .8125rem; font-weight: 600; line-height: 1.25 }
+#unselect span { display: none }
 #share-all { background: var(--next); color: var(--dark) }
 #share-all:hover:not(:disabled) { background: color-mix(in srgb, var(--next) 82%, white) }
 #share-all.linked { background: var(--on) }
@@ -177,14 +188,17 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #delete-all:hover:not(:disabled) { background: color-mix(in srgb, var(--nord11) 42%, var(--shelf)) }
 #batch :is(#share-all, #combine, #delete-all) { transition: background-color .12s, scale .12s }
 #batch :is(#share-all, #combine, #delete-all):hover:not(:disabled) { scale: 1.06 }
+#batch #unselect svg { width: 1.125rem }
 #batch svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
 /* Several clips on their way. The bar behind the words is the clip that's uploading. */
-#sending { position: relative; display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: .5rem .5rem 0; padding: 0 .375rem 0 .75rem; border-radius: 6px; overflow: hidden; background: var(--panel); font-variant-numeric: tabular-nums }
+#sending { position: relative; display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; padding: 0 .375rem 0 .75rem; overflow: hidden; background: var(--panel); font-variant-numeric: tabular-nums }
 #sending i { position: absolute; inset: 0 auto 0 0; background: var(--edge); transition: width .2s }
 #sending span { position: relative; flex: 1; min-width: 0 }
 #sending button { position: relative; height: 1.75rem; padding: 0 .625rem; font-size: .8125rem }
 .badge { flex: none; display: grid; place-items: center; width: 1.875rem; height: 1.875rem; border-radius: 7px; background: var(--tone); color: var(--dark); font: 700 .8125rem/1 var(--text) }
 .badge svg { width: 1.25rem; height: 1.25rem }
+.badge.art { overflow: hidden; background: var(--room) }
+.badge img { display: block; width: 100%; height: 100%; object-fit: cover }
 .badge.all { background: var(--edge); color: var(--ink) }
 .badge.kind { border-radius: 50%; background: color-mix(in srgb, var(--tone) 20%, var(--room)); color: var(--tone) }
 
@@ -207,36 +221,66 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .find input::placeholder { color: var(--soft); opacity: 1 }
 .menu p { margin: .5rem .625rem .625rem; color: var(--soft) }
 .menu p:empty { display: none }
+/* Settings, the library, and hiding the list. They sit right of the search, and in a narrow list below and beside it. */
+:is(#open-settings, #expand, #fold) { flex: none; display: grid; place-items: center; width: var(--fold); height: 3.25rem; padding: 0; border-radius: 9px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--edge) }
+:is(#open-settings, #expand, #fold) svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: var(--next); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
+#open-settings[aria-current=true] { background: var(--raised); box-shadow: inset 0 0 0 2px var(--next) }
+#above:has(#filters[hidden]) { grid-template-columns: minmax(0, 1fr) repeat(3, auto) }
+#above:has(#filters[hidden]) > :is(#open-settings, #expand, #fold) { grid-row: 1; height: 2.5rem } /* no clips yet */
+#above:has(#filters[hidden]) > #open-settings { grid-column: 2 }
+#above:has(#filters[hidden]) > #expand { grid-column: 3 }
+#above:has(#filters[hidden]) > #fold { grid-column: 4 }
+/* Where the filters take two lines: the count and Clear above the buttons. */
+@container shelf (max-width: 23.99rem) {
+  #batch { grid-template: "count count clear" 1.75rem "share combine delete" 3.25rem / minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) }
+  #batch p { display: flex; align-items: baseline; gap: .5rem }
+  #batch p small { font-size: .8125rem }
+  #batch > #unselect { justify-self: end; display: flex; gap: .375rem; padding: 0 .375rem }
+  #unselect span { display: inline }
+}
 /* The same menu for a setting. It hangs from its button, or stands on it where there's more room above. */
 .pick-menu { position-area: bottom span-left; position-try-fallbacks: flip-block; inset: auto; width: max-content; min-width: anchor-size(width); max-width: 24rem; max-height: min(22rem, 50vh - 3rem); margin: .375rem 0 }
 .pick-menu button { height: 2.5rem; padding-left: .75rem; font-size: .875rem }
 .pick-menu button:has(.badge) { height: 2.75rem; padding-left: .4375rem }
-/* In a narrow list they're one above the other, so each is a single line. */
-@container shelf (max-width: 17rem) {
-  #filters { gap: .375rem }
-  #filters { --glass: 2rem }
+/* In a narrow list they're one above the other, with a square of four beside them: the search and the three buttons. */
+@container shelf (max-width: 23.99rem) {
+  #above { grid-template-columns: minmax(0, 1fr) auto auto }
+  #filters { --glass: 2rem; grid-area: 1 / 1 / 3 / -1; grid-template-columns: minmax(0, 1fr) var(--glass) var(--glass) }
+  #filters:not(.searching) > #search { inset: 0 calc(var(--glass) + .375rem) 2.875rem auto }
+  :is(#open-settings, #expand, #fold) { --fold: 2rem; z-index: 1; height: 2.5rem; transition: background-color .12s, opacity .2s, visibility .2s }
+  #open-settings { grid-area: 2 / 2 }
+  #expand { grid-area: 1 / 3 }
+  #fold { grid-area: 2 / 3 }
+  #filters.searching ~ :is(#open-settings, #expand, #fold) { visibility: hidden; opacity: 0 }
   #filters > button { height: 2.5rem }
-  #filters > button > svg { position: static }
-  #filters > button > span { display: flex; align-items: baseline; gap: .5rem }
-  #filters b { flex: 1 }
-  #filters > button small { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } /* the name matters more */
+  #filters > button { grid-column: 1 }
+  #filters .every { display: none }
   #kind { grid-row: 2 }
   #search > div { gap: .375rem }
   #search p { flex-wrap: wrap; gap: .25rem .375rem; height: auto }
-  #batch { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  #batch button { display: flex; justify-content: center; gap: .375rem; height: 2.5rem }
-  #share-all { grid-column: 1 / 3 }
-  .menu button { gap: .5rem }
 }
+@container shelf (max-width: 17rem) { .menu button { gap: .5rem } }
+@container shelf (max-width: 18rem) { #filters > .long > :is(.badge, svg) { display: none } #filters > .long { padding-left: .625rem } }
 @container shelf (max-width: 15rem) {
-  #top :is(h2, p) { font-size: 1rem }
-  #top p small { margin-left: .375rem; font-size: .8125rem }
-  #top button { gap: .25rem; padding: 0 .5rem }
-  #filters > button small { display: none }
+  #filters > button, #filters > button > span { gap: .25rem }
+  #filters > button > .badge { width: 1.5rem; height: 1.5rem }
+  #filters > button small { font-size: .75rem }
+  #batch > :is(#share-all, #combine, #delete-all) { font-size: .75rem }
   #search > div, #search p { gap: .125rem .25rem } /* the longest names take three lines */
 }
-#list { flex: 1; overflow-y: auto; padding: .25rem .5rem 1rem; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
-#list h2 { margin: 1rem .5rem .375rem; font: 600 .8125rem var(--text); color: var(--soft) }
+#list { flex: 1; overflow-y: auto; padding: .25rem .5rem 1rem; scroll-padding-block: 1rem calc(var(--below, 0px) + 1rem); scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+#list::after { content: ""; display: block; height: var(--below, 0px) } /* so the last clips can be scrolled out from under it */
+/* The day you're at, while you scroll quickly. It takes no space in the column, and clicks go through it. */
+#date { position: relative; z-index: 2; align-self: center; display: flex; align-items: baseline; height: 2.5rem; margin: 0 var(--scrollbar, 0px) -2.5rem 0; translate: 0 .75rem; padding: 0 1.125rem; border-radius: 1.25rem; background: var(--panel); box-shadow: var(--float), inset 0 0 0 1px color-mix(in srgb, var(--next) 55%, var(--edge)); line-height: 2.5rem; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .25s }
+#date.on { opacity: 1; transition-duration: .1s }
+#date b { font-size: 1.0625rem; font-weight: 600 }
+#date small { color: var(--soft); font-size: .8125rem; white-space: pre }
+@container shelf (max-width: 17rem) { #date small { display: none } }
+/* A line and more space above than below, so you see where a day starts and which clips are its. */
+#list h2 { display: flex; align-items: center; gap: .625rem; margin: 1.75rem .375rem .625rem; font: 700 1.0625rem/1.5rem var(--text); color: var(--ink) }
+#list h2::before { content: ""; flex: none; width: .25rem; height: 1.125rem; border-radius: 2px; background: var(--next) } /* the blue of the date you see while scrolling */
+#list h2::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--next) 55%, var(--edge)), var(--edge)) }
+#list h2:not(:not([hidden]) ~ h2) { margin-top: .5rem } /* the first one you see, also during a search */
 .clip { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: .75rem; width: 100%; height: auto; margin-bottom: .375rem; padding: .375rem; text-align: left; white-space: normal }
 /* A card in the colour of its type. No stronger than this, or the small text gets hard to read on yellow. Only colours here: a size set for :hover outranks the tiles' own, and the list jumps. */
 .clip, .clip:hover:not(:disabled) { --card: inset 0 0 0 1px color-mix(in srgb, var(--type) 42%, transparent), 0 0 0 0 var(--type), 0 0 0 transparent; background: linear-gradient(color-mix(in srgb, var(--type) 20%, var(--shelf)), color-mix(in srgb, var(--type) 33%, var(--shelf))); box-shadow: var(--card); transition: box-shadow .25s }
@@ -277,13 +321,15 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .gliding #player { view-transition-name: player }
 .gliding #heading { view-transition-name: heading }
 .gliding #strip { view-transition-name: strip }
-.gliding #finish { view-transition-name: finish }
+.gliding #tools { view-transition-name: tools }
+.gliding #lane { view-transition-name: lane }
 .gliding #shelf { view-transition-name: shelf }
-.gliding #window { view-transition-name: bar; background: none } /* the list draws its own part of it, below */
+.gliding #window { view-transition-name: bar }
+.gliding.opening #floating { view-transition-name: floating } /* it slides to the middle instead of fading with the clips */
 .gliding #notices { view-transition-name: notices }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .26s; animation-timing-function: cubic-bezier(.25, .8, .3, 1) }
-::view-transition-group(shelf) { z-index: 1; background: var(--shelf); box-shadow: 0 calc(-1 * var(--bar)) var(--shelf) }
-::view-transition-group(bar) { z-index: 2 }
+::view-transition-group(shelf) { z-index: 1; background: var(--shelf) }
+::view-transition-group(bar), ::view-transition-group(floating) { z-index: 2 }
 ::view-transition-group(notices) { z-index: 3 }
 /* Both pictures of the controls fill the same space, so their edges meet while one fades into the other. */
 ::view-transition-old(*), ::view-transition-new(*) { height: 100% }
@@ -299,13 +345,10 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 .folding:has(.folded)::view-transition-old(shelf), .folding:not(:has(.folded))::view-transition-new(shelf) { left: auto; right: 0 }
 
 /* ---- bench ---- */
-#bench { grid-area: 2 / 2; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0 }
-/* Three rows, all as wide as the picture: the title and trimming, the filmstrip, and what to do with the file. */
-#desk { container-type: inline-size; padding: 0 max(1.25rem, (100% - max(var(--picture, 100%), 51rem)) / 2) 1rem; background: linear-gradient(#0000, color-mix(in srgb, var(--panel) 55%, transparent) 4.5rem) }
-/* The clip's colours, painted by app.js. They get weaker behind the controls, so text stays readable. */
-#glow { position: fixed; z-index: -1; top: 0; right: 0; bottom: 0; left: var(--shelf-width); width: calc(100% - var(--shelf-width)); height: 100%; opacity: .35; mask: linear-gradient(#000 35%, #0004) }
-#screen { container-type: size; position: relative; display: grid; place-items: center; min-height: 0; margin: 1rem 1.25rem }
-.framed #screen { margin-top: .25rem }
+#bench { --side: max(1.25rem, (100% - max(var(--picture, 100%), 51rem)) / 2); grid-area: 2 / 2; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0 }
+/* The file is above the picture, and editing below it: one row, the filmstrip, and the trim buttons at the playhead. All are as wide as the picture. */
+#desk { container-type: inline-size; padding: 0 var(--side) .375rem; background: linear-gradient(#0000, color-mix(in srgb, var(--panel) 55%, transparent) 4.5rem) }
+#screen { container-type: size; position: relative; display: grid; place-items: center; min-height: 0; margin: .875rem 1.25rem .625rem }
 /* Exactly as big as the picture, so the corners and shadow are the picture's own. --w and --h come from the clip. */
 #player { container-type: inline-size; position: relative; display: grid; place-items: center; width: min(100cqw, 100cqh * var(--w, 16) / var(--h, 9)); aspect-ratio: var(--w, 16) / var(--h, 9); border-radius: 10px; box-shadow: var(--float) }
 #video { grid-area: 1 / 1; width: 100%; height: 100%; border-radius: inherit; background: #000 }
@@ -355,31 +398,45 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 
 /* A heading you can edit. It only looks like a field when you point at it or type. The background behind it is as long
    as the text, strongest there, and fades out on every side, so it has no edge. */
-#name { --fade: min(9rem, 15cqw); position: relative; display: block; width: fit-content; max-width: calc(100% + 1.25rem); height: 2.75rem; margin-left: -1.25rem; cursor: text }
+#name { --fade: min(9rem, 15cqw); position: relative; display: flex; align-items: center; gap: .625rem; width: fit-content; max-width: calc(100% + 1.25rem); height: 2.75rem; margin-left: -1.25rem; padding: 0 var(--fade) 0 1.25rem; cursor: text }
 #name::before { content: ""; position: absolute; inset: -.25rem 0; background: linear-gradient(to right, #fff0, #ffffff14 1.5rem calc(100% - var(--fade)), #fff0); mask: linear-gradient(#0000, #000 35% 65%, #0000); opacity: 0; transition: opacity .15s }
 #name:hover::before { opacity: .6 }
 #name:focus-within::before { opacity: 1 }
-#heading[hidden] ~ #finish { padding-top: .875rem }
-#title { position: relative; field-sizing: content; min-width: min(20rem, 100%); max-width: 100%; height: 100%; padding: 0 var(--fade) 0 1.25rem; border: 0; outline: 0; background: none; caret-color: var(--next); font-size: 1.5rem; font-weight: 700; text-overflow: ellipsis; user-select: text }
-#title::placeholder { color: var(--ink); opacity: .85 }
+#title { position: relative; field-sizing: content; min-width: 1rem; height: 100%; padding: 0; border: 0; outline: 0; background: none; caret-color: var(--next); font-size: 1.5rem; font-weight: 700; text-overflow: ellipsis; user-select: text }
+#title::placeholder { color: var(--ink); opacity: 1 }
+#title::selection { background: color-mix(in srgb, var(--play) 55%, transparent) }
+#name svg { position: relative; flex: none; width: 1.125rem; fill: none; stroke: var(--soft); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: stroke .12s, opacity .12s }
+#name:hover svg { stroke: var(--next) }
+#name:focus-within svg { opacity: 0 } /* you're already editing */
 
-#heading { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .5rem; padding-bottom: .9375rem }
+/* The file: its title, and what you can do with it. It sits close to the picture, also when there's room above and below that (--above, from app.js). */
+#heading { container-type: inline-size; display: flex; align-items: center; gap: .5rem; padding: 1.375rem var(--side) 0; translate: 0 var(--above, 0) }
+#heading #name { flex: 0 1 auto; min-width: 0 }
+#file { flex: none; display: flex; align-items: center; gap: .25rem; margin-left: auto }
+.icon { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border-radius: 8px; background: none; color: var(--soft) }
+.icon:hover:not(:disabled) { background: var(--raised); color: var(--ink) }
+.icon svg, #events svg, #here svg, #reset svg { flex: none; width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
+#match img { display: block }
+/* Says what a button does, and its key. */
+#hint { position: fixed; z-index: 5; display: flex; align-items: center; gap: .5rem; max-width: calc(100vw - 1rem); padding: .3125rem .625rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); box-shadow: var(--float); font-size: .8125rem; pointer-events: none }
+#hint kbd { flex: none; padding: 0 .375rem; border-radius: 4px; background: var(--edge); font: inherit }
+/* Editing. The only colour here is the trim's. */
+/* Sound at the left, finding a moment in the middle, and what comes out of it at the right. */
+#tools { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .5rem; min-height: 2.75rem; padding-bottom: .375rem }
+#hear { margin-left: -.625rem }
+#moments, #result { display: flex; align-items: center; gap: .375rem }
+#result { justify-self: end }
 .round { background: var(--play); color: var(--dark); width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; display: grid; place-items: center }
 .round svg { width: 1.375rem; fill: currentColor }
 .round .bars, .round.on .tri { display: none }
 .round.on .bars { display: inline }
-/* One control: where the trim starts, how long it is, where it ends. */
-#range { display: grid; grid-template-columns: 1fr auto 1fr; height: 2.75rem; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--trim) }
-#range button { height: 100%; background: none; color: var(--trim) }
-#set-in { border-radius: 9px 0 0 9px }
-#set-out { border-radius: 0 9px 9px 0 }
-#range button:hover { background: color-mix(in srgb, var(--trim) 18%, transparent) }
-#reset { grid-column: 2 }
-#range { grid-column: 3 }
-#length { display: flex; flex-direction: column; justify-content: center; gap: .125rem; min-width: 7rem; border-inline: 1px solid color-mix(in srgb, var(--trim) 45%, transparent); text-align: center; color: var(--trim) }
-#length b { font: 1.25rem/1 var(--figures); font-variant-numeric: tabular-nums }
-#length small { font-size: .6875rem; line-height: 1.1; color: var(--soft) }
-#length.whole b { color: var(--ink) }
+/* Shows or hides what happened in the match. As wide for one word as for the other. */
+#events { flex: none; display: flex; align-items: center; gap: .5rem; width: 8.25rem; padding: 0 .625rem; border-radius: 8px; background: none; color: var(--soft) }
+#events:hover { background: var(--raised); color: var(--ink) }
+#events:not(.shown) .off { display: none }
+/* Only there while something is trimmed. Its place stays, so the row doesn't move. */
+#reset { display: flex; align-items: center; gap: .375rem; padding: 0 .625rem }
+#reset:disabled { visibility: hidden }
 /* The volume, the longest Medal clip and the levels of a clip's sounds. The first one stands upright. */
 :is(#volume input, #longest-range, #levels input) { --knob: .875rem; --fill: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--at)); appearance: none; margin: 0; background: none; cursor: pointer }
 #longest-range { height: 2.25rem }
@@ -395,11 +452,12 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 :is(#longest-range, #levels input):focus-visible { outline-offset: -.375rem; border-radius: 1rem }
 
 /* How loud each sound is. It stays open while you play and jump around, and hangs from its button like a menu. */
-#sound { display: flex; align-items: center; gap: .5rem }
+#sound { display: flex; align-items: center; gap: .5rem; padding: 0 .625rem }
+#sound[hidden] { visibility: hidden } /* only its place stays */
 #sound svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round }
 #sound.open { background: var(--raised); color: var(--ink) }
 #sound.changed svg { color: var(--next) }
-#levels { position-area: top span-left; position-try-fallbacks: top span-right; inset: auto; width: 23rem; max-width: calc(100vw - 1.5rem); margin: .375rem 0; padding: .625rem .875rem .5rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: var(--float) }
+#levels { position-area: top span-right; position-try-fallbacks: top span-left; inset: auto; width: 23rem; max-width: calc(100vw - 1.5rem); margin: .375rem 0; padding: .625rem .875rem .5rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: var(--float) }
 #levels > div > div { display: grid; grid-template-columns: 2rem 5.25rem minmax(0, 1fr) 2.875rem; align-items: center; gap: .5rem; height: 2.625rem }
 #levels div button { display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; background: none; color: var(--soft) }
 #levels div button:hover { background: var(--raised); color: var(--ink) }
@@ -417,7 +475,7 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 /* ---- filmstrip ---- */
 /* The handles need room beside the frames, and the track behind them fills it, so the row is as wide as the others. */
 #desk { --strip: 5.5rem }
-#strip { position: relative; height: var(--strip); margin: 0 .75rem 1.5rem; touch-action: none; cursor: pointer }
+#strip { position: relative; height: var(--strip); margin: 0 .75rem; touch-action: none; cursor: pointer }
 #strip::before { content: ""; position: absolute; inset: -3px -.75rem; border-radius: 6px; background: var(--shelf); box-shadow: var(--lift) }
 #film { position: absolute; inset: 0; width: 100%; height: 100% }
 .cut { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--nord0) 78%, transparent); pointer-events: none }
@@ -431,8 +489,8 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #out { border-radius: 0 6px 6px 0 }
 /* In front of the bookmarks, so it's never lost on one. */
 #head { position: absolute; z-index: 2; top: -5px; bottom: -9px; width: 5px; margin-left: -2.5px; border-radius: 5px; background: var(--ink); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--shelf) 85%, transparent), var(--lift); pointer-events: none }
-/* Bookmarks: a paw above the strip that you can click, and a line through it that you can't. */
-#strip.marked { margin-top: 1.625rem }
+/* Bookmarks: a ribbon above the strip that you can click, and a line through it that you can't. */
+#strip { margin-top: 1.625rem } /* also without any, so every clip has the same layout */
 #marks { position: absolute; inset: 0; pointer-events: none }
 #marks button { position: absolute; top: -1.5rem; width: 1.25rem; height: 1.375rem; margin-left: -.625rem; padding: 0; border-radius: 3px; background: none !important; color: var(--session); pointer-events: auto }
 #marks button::after { content: ""; position: absolute; left: 50%; top: 1.25rem; width: 2px; height: calc(var(--strip) + .25rem); margin-left: -1px; background: currentColor; box-shadow: 0 0 0 1px color-mix(in srgb, var(--nord0) 60%, transparent); pointer-events: none }
@@ -441,30 +499,63 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 #marks button:is(:hover, .on) { z-index: 1 }
 #marks button:is(:hover, .on) svg { scale: 1.2 }
 #marks .on svg { stroke: var(--ink) }
-#bookmarks { grid-column: 2; display: flex; align-items: center; height: 2.25rem; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--session) }
-#bookmarks span { min-width: 8rem; text-align: center; color: color-mix(in srgb, var(--session) 65%, white); font-weight: 600; font-variant-numeric: tabular-nums }
-#bookmarks .plain { display: grid; place-items: center; width: 2.25rem; height: 100%; padding: 0; border-radius: 9px }
+/* What happened in the match: smaller, and without the line through the strip, because there can be dozens. */
+#marks .event { color: var(--ours) }
+#marks .event.theirs { color: var(--theirs) }
+#marks .event svg { top: .125rem; left: 0; width: 1.25rem; height: 1.25rem; fill-rule: evenodd }
+#marks .event .lines { stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; filter: drop-shadow(0 0 1px var(--room)) drop-shadow(0 0 1px var(--room)) }
+#marks .event text { font: 800 15px var(--text); fill: currentColor; stroke: var(--room); stroke-width: 3; text-anchor: middle }
+#marks .event::after { top: 1.3125rem; height: .4375rem }
+#marks .event.on::after { height: calc(var(--strip) + .1875rem) }
+#marks .on .lines { filter: drop-shadow(0 0 1px var(--ink)) }
+/* No room for its icon: a dot on the edge of the strip. */
+#marks .dot { z-index: 1; top: -.4375rem; width: .875rem; height: .875rem; margin-left: -.4375rem }
+#marks .dot svg { display: none }
+#marks .dot::after { inset: .1875rem; width: .5rem; height: .5rem !important; margin: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--room) }
+/* Says what the icon under the pointer is. Its look is the menus', with the icon's colour. */
+#tip { --tone: var(--ours); position: absolute; z-index: 3; bottom: calc(100% + 2.125rem); display: flex; align-items: center; gap: .625rem; padding: .4375rem .75rem .4375rem .4375rem; border: 1px solid color-mix(in srgb, var(--tone) 45%, var(--edge)); border-radius: 10px; background: var(--panel); box-shadow: var(--float); white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; scale: .94; transform-origin: var(--arrow) 100%; transition: opacity .12s, scale .12s, visibility .12s }
+#tip.on { opacity: 1; visibility: visible; scale: 1; transition: opacity .12s, scale .18s cubic-bezier(.3, 1.5, .6, 1) }
+#tip.theirs { --tone: var(--theirs) }
+#tip.own { --tone: color-mix(in srgb, var(--session) 80%, white) }
+#tip::after { content: ""; position: absolute; left: var(--arrow); bottom: -.375rem; width: .625rem; height: .625rem; margin-left: -.3125rem; border: solid color-mix(in srgb, var(--tone) 45%, var(--edge)); border-width: 0 1px 1px 0; border-bottom-right-radius: 2px; background: var(--panel); rotate: 45deg }
+#tip i { display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: 7px; background: color-mix(in srgb, var(--tone) 20%, var(--room)); color: var(--tone) }
+#tip svg { width: 1.375rem; height: 1.375rem; fill: currentColor; fill-rule: evenodd }
+#tip .lines { stroke: currentColor; stroke-width: 2.2; stroke-linecap: round }
+#tip text { font: 800 15px var(--text); stroke: color-mix(in srgb, var(--tone) 20%, var(--room)); stroke-width: 3; paint-order: stroke; text-anchor: middle }
+#tip strong { display: block; font-size: .9375rem; font-weight: 600; line-height: 1.25 }
+#tip small { display: flex; gap: .5rem; color: var(--soft); font-size: .8125rem; line-height: 1.3; font-variant-numeric: tabular-nums }
+#tip b { color: var(--tone); font-weight: 600 }
+#bookmarks { flex: none; display: flex; align-items: center; height: 2.25rem; border-radius: 8px; background: color-mix(in srgb, var(--panel) 78%, transparent) }
+#bookmarks.vacant { visibility: hidden } /* only its place stays */
+#bookmarks span { min-width: 8.5rem; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
+#bookmarks .plain { display: grid; place-items: center; width: 2.25rem; height: 100%; padding: 0; border-radius: 8px }
 #bookmarks svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
-#trim-mark { height: 100%; border-radius: 0 9px 9px 0; border-left: 1px solid color-mix(in srgb, var(--session) 60%, transparent); background: none; color: var(--ink) }
-#trim-mark:hover:not(:disabled) { background: color-mix(in srgb, var(--session) 28%, transparent) }
-#overview { height: .5rem; margin: -1rem 0 .5rem; border-radius: 4px; background: var(--shelf); touch-action: none }
+/* Below the strip: where a zoomed one is in the recording, and the trim buttons, which hang from the playhead. app.js moves them. */
+#lane { position: relative; height: 3.5rem }
+#overview { position: absolute; inset: .1875rem 0 auto; height: .375rem; border-radius: 4px; background: var(--shelf); touch-action: none }
 #overview div { height: 100%; min-width: 1.5rem; border-radius: 4px; background: var(--edge); cursor: grab }
+#here { position: absolute; top: .875rem; left: 0; display: flex; height: 2.25rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); box-shadow: var(--lift) }
+#here::before { content: ""; position: absolute; left: var(--arrow); top: -.3125rem; width: .5rem; height: .5rem; margin-left: -.25rem; border: solid var(--edge); border-width: 1px 0 0 1px; background: var(--panel); rotate: 45deg }
+#here button { position: relative; display: flex; align-items: center; gap: .5rem; height: 100%; padding: 0 .75rem; border-radius: 0; background: none }
+#here button:first-child { border-radius: 7px 0 0 7px }
+#here button:is(:last-child, :has(+ [hidden])) { border-radius: 0 7px 7px 0 }
+#here button + button { border-left: 1px solid var(--edge) }
+#here button:hover { background: color-mix(in srgb, var(--trim) 20%, transparent) }
+#here svg { width: 1.125rem; color: var(--trim) }
+#trim-mark { color: var(--trim); font-weight: 600 }
 
 /* ---- finish ---- */
-#finish { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: .625rem .5rem }
-#file, #keepers { display: flex; align-items: center; gap: .5rem }
-#file { grid-column: 1; margin-left: -.625rem } /* their words line up with the edge, not their unseen boxes */
-#match { padding: 0 .5rem }
-#match img { display: block }
-#keepers { grid-column: 3; justify-content: flex-end }
-#share { flex: none; position: relative; min-width: 8.5rem; overflow: hidden; background: var(--next); color: var(--dark); font-weight: 600 }
+#save, #share { flex: none; font-weight: 600 }
+#save { min-width: 7.75rem; font-variant-numeric: tabular-nums }
+#share { min-width: 7.5rem; height: 2.5rem; margin-left: .25rem }
+#share { position: relative; overflow: hidden; background: var(--next); color: var(--dark) }
 #share:hover:not(:disabled) { background: color-mix(in srgb, var(--next) 82%, white) }
 #share.linked, #share.linked:hover { background: var(--on); color: var(--dark) }
 #share.linked:hover { background: color-mix(in srgb, var(--on) 82%, white) }
 #share:not(:disabled), #save:not(:disabled), .round { box-shadow: var(--lift) }
-#save:not(:disabled) { background: var(--trim); color: var(--dark); font-weight: 600 }
+#save:not(:disabled) { background: var(--trim); color: var(--dark) }
+#share:disabled:not(.busy) { background: color-mix(in srgb, var(--panel) 78%, transparent); color: var(--soft); opacity: 1 }
 #save:hover:not(:disabled) { background: color-mix(in srgb, var(--trim) 80%, white) }
-#delete, #unshare { color: color-mix(in srgb, var(--danger) 80%, white) } /* lighter, because a bright clip shines through here */
 #delete:hover:not(:disabled), #unshare:hover:not(:disabled) { background: var(--nord11); color: var(--ink) }
 #share.busy { background: var(--raised); color: var(--ink); opacity: 1 }
 #share i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--edge); transition: width .2s }
@@ -514,134 +605,152 @@ button.plain:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 @media (max-width: 900px) { :root { --shelf-width: 14rem } }
 @container shelf (max-width: 17rem) {
   .clip { grid-template-columns: 4.5rem minmax(0, 1fr); gap: .5rem }
-  #filters { grid-template-columns: minmax(0, 1fr) var(--glass) }
-  #top button span { display: none }
+  #list h2 { gap: .4375rem; font-size: .8125rem } /* "Wednesday, December 23" fits on one line */
 }
-@container shelf (max-width: 22rem) { #expand span { display: none } }
 @container shelf (max-width: 15rem) { .clip { grid-template-columns: 3.5rem minmax(0, 1fr) } }
 @container shelf (min-width: 24rem) {
+  #above { --gap: 1rem }
   #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile, 12.5rem), 100%), 1fr)); align-content: start; gap: .5rem; padding: .25rem .75rem 1rem }
-  #list h2 { grid-column: 1 / -1; margin: .75rem .375rem -.125rem; font-size: .875rem }
+  #list::after { grid-column: 1 / -1 }
+  #list h2 { grid-column: 1 / -1; margin: 1.5rem .125rem .25rem; font-size: 1.25rem }
   .clip { grid-template-columns: minmax(0, 1fr); align-content: start; gap: .5rem; margin: 0; border-radius: 9px }
   .clip .still { border-radius: 6px }
   .clip .time { right: .375rem; bottom: .375rem; padding: .0625rem .375rem; border-radius: 4px; font-size: .8125rem }
   .clip .about { padding: 0 .1875rem .1875rem }
   .clip.chosen .still::after { inset: .375rem auto auto .375rem; width: 1.5rem; height: 1.5rem }
 }
-/* The filters are as wide in every list with tiles, so only the search grows with it. */
 @container shelf (min-width: 24rem) {
-  #filters { --glass: 3.25rem; grid-template-columns: 11.5rem minmax(0, 12.5rem) minmax(var(--glass), 1fr) }
+  #filters { --glass: 2.5rem; grid-template-columns: minmax(0, 11.5fr) minmax(0, 12.5fr) var(--glass) }
 }
-/* Room for the search next to the filters, so it's always open and covers nothing. */
+/* Room for the search next to the filters, so it covers nothing: they get narrower while it's open. */
 @container shelf (min-width: 36rem) {
-  #filters { --glass: 2.25rem }
-  #search { --always: 1 } /* app.js asks for this */
+  #filters { grid-template-columns: minmax(0, 11.5fr) minmax(0, 12.5fr) var(--glass); transition: grid-template-columns .32s cubic-bezier(.25, 1.2, .4, 1) }
+  #filters.searching { grid-template-columns: minmax(0, 11.5fr) minmax(0, 12.5fr) max(9rem, 100% - 24.75rem) }
   .searching > button { opacity: 1; visibility: visible; scale: 1 }
-  :is(#filters, #filters.searching) > #search { position: static; width: auto; background: var(--room); cursor: text; transition: box-shadow .2s }
-  :is(#filters, #filters.searching) > #search > * { visibility: visible; opacity: 1; transition: color .12s }
-  :is(#filters, #filters.searching) > #search > #open-search { visibility: hidden }
-  #search:has(#find:placeholder-shown) > #close-search, #search:has(#find:placeholder-shown) p, #search p button { display: none } /* the filters are in sight */
-  #search:has(#find:placeholder-shown) > div > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; line-height: 1.125rem; color: var(--soft) }
+  :is(#filters, #filters.searching) > #search { position: static; width: auto; transition: background-color .12s, box-shadow .2s }
+  #search:has(#find:placeholder-shown) p, #search p button { display: none } /* the filters are in sight */
 }
 /* Beside the player on a very wide screen, there's room for everything above the pictures on one line. */
 @container shelf (min-width: 56rem) {
-  #above { display: flex; align-items: center; gap: .75rem; height: 3.25rem; margin: .125rem .75rem .25rem 0 }
-  #above > #top { flex: none; width: auto; margin: 0 0 0 .75rem }
-  #above > #filters { flex: 1; grid-template-columns: minmax(0, 11.5rem) minmax(0, 12.5rem) minmax(9rem, 1fr); width: auto; margin: 0 }
-  #above > #batch { flex: 0 1 26rem; width: auto; margin: 0 }
+  #above { display: flex; align-items: center }
+  #above > :is(#filters, #batch) { flex: 1 }
+}
+/* Two columns of clips: the line is full, so the filters lose what they can do without. The library too, so nothing in it moves. */
+@media (min-width: 1200px) and (max-width: 1559px) {
+  #above { --fold: 2.25rem }
+  #filters { --glass: 2.25rem }
+  #filters > button { gap: .25rem; padding: 0 .4375rem 0 .3125rem }
+  #filters > button > span { gap: .25rem }
+  #filters > button > svg, #filters .every { display: none }
+  #filters > .long > .badge { display: none } /* "Recordings" says what its icon does, and would be cut off next to it */
+  #filters > .long { padding-left: .625rem }
 }
 
-/* The library: the list over the whole window. Settings and Player keep the place they have beside the player. The status box
-   moves to the top right (paintLayout in app.js) and the search gets a line of its own. The player waits, hidden. */
+/* The library: the list over the whole window. Its line ends where it ends beside the player, so the search, Settings and the
+   library's own button stay where they are. The filters keep their size when the search opens: the line gets longer. What floats over the clips stays as wide as
+   beside the player. The player waits, hidden. */
 .library { --tile: 15.5rem }
-.library #window { background: var(--shelf) }
+.library #shelf > * { --side: 1.5rem } /* the space left and right of everything */
 .library #shelf { grid-column: 1 / -1 }
 .library #bench, .library #fold { display: none }
-.library #above { position: relative; display: grid; grid-template: 3.25rem 3.25rem / auto minmax(0, 1fr); align-items: center; gap: .5rem .75rem; height: auto; margin: .125rem .75rem .25rem }
-.library #above > :is(#top, #filters, #batch) { width: auto; margin: 0 }
-.library #above > :is(#filters, #batch) { grid-area: 2 / 1 / 3 / -1 }
-.library #status { grid-area: 1 / -2; justify-self: end; max-width: min(24rem, 100%); margin: 0; border-radius: 9px }
-.library #status.problem { grid-area: 3 / 1 / 4 / -1; justify-self: stretch; flex-wrap: nowrap; max-width: none } /* room for the whole reason */
-.library #status.problem button { flex: none; margin: 0 }
+.library #above { --gap: 1.5rem; --line: calc(var(--shelf-width) - 1.125rem - var(--fold) - var(--side)); display: grid; grid-template: 3.25rem / minmax(0, 1fr) auto auto; width: var(--line); margin: .75rem var(--side) var(--gap); transition: width .32s cubic-bezier(.25, 1.2, .4, 1) }
+.library #above::after { inset-inline: -.5rem auto; width: calc(100vw - 2 * var(--side) + 1rem) }
+.library #above > #batch { grid-area: 1 / 1 / 2 / -1; width: 27.25rem }
+.library #list h2 { margin: 1.875rem 0 -.25rem; font-size: 1.375rem } /* the gap between its tiles is wider */
+@media (max-width: 1199px) { .library #above { --line: min(100% - 2 * var(--side), 33.25rem) } } /* the narrow lists have no line to go by */
+.library #above:has(.searching) { width: min(100% - 2 * var(--side), var(--line) + 21.5rem) }
 @container shelf (min-width: 60rem) {
-  .library #above { grid-template: 3.25rem 2.75rem / auto minmax(0, 24.375rem) minmax(0, 1fr) }
-  .library #above > #filters { position: static; grid-area: 1 / 2; grid-template-columns: minmax(0, 11.5fr) minmax(0, 12.5fr) }
-  .library #kind { anchor-name: --last-filter }
-  .library :is(#filters, #filters.searching) > #search { position: absolute; inset: 3.75rem anchor(--last-filter right, 0) auto 0; height: 2.75rem } /* ends where the filters do */
-  .library #search > div { flex-direction: row; align-items: center; justify-content: start; gap: .75rem; padding-right: .75rem }
-  .library #search > div > small { flex: none }
-  .library #above > #batch { justify-self: start; width: 28rem }
-  .library #batch button { display: flex; justify-content: center; gap: .5rem; height: 2.75rem }
+  .library #shelf > * { --side: 2.5rem }
+  .library #above > #filters.searching { grid-template-columns: minmax(0, 11.5fr) minmax(0, 12.5fr) calc(var(--glass) + 21.5rem) }
 }
-.library :is(#sending, #update) { width: calc(max(var(--shelf-width), 20rem) - 1.5rem) }
-.library #list { gap: .875rem .625rem }
+.library #floating { --clips: calc(max(var(--shelf-width), 20rem) - 1.5rem); left: calc(50% - var(--width) / 2) }
+.library #list { gap: 1.125rem 1rem; padding: .25rem var(--side) 2.5rem }
+.library #no-hits { padding-inline: var(--side) }
 .library #no-match { grid-area: 2 / 1 / 3 / -1; z-index: 1 }
-.library #notices { left: 50%; max-width: min(34rem, 100% - 2rem) }
+.library #notices { left: 50%; top: calc(var(--bar) + 4.75rem); /* below the search */ max-width: min(34rem, 100% - 2rem) }
 
 /* Folded: a strip with the buttons that bring things back, and the dot that says what's being recorded. */
-.folded { --shelf-width: 3.25rem }
-.folded #window { background: none } /* the strip is narrower than our name */
-.folded :is(#shelf > :not(#above, #status), #above > :not(#top)) { display: none }
-.folded #above { flex: 1 }
-.folded #top { flex-direction: column; justify-content: start; gap: .25rem; height: auto; margin: .625rem 0 0 }
-.folded #top :is(h2, span) { display: none }
-.folded #top button { justify-content: center; width: 2.25rem; margin: 0; padding: 0 }
-.folded #top #fold { order: -1; margin: 0 }
-.folded #status { place-self: center; justify-content: center; width: 2.25rem; min-height: 2.25rem; margin: 0 0 .75rem; padding: 0 }
+.folded { --shelf-width: 4.5rem } /* the buttons start below the cat's left edge, and are as far from the panel as from the window's edge */
+@media (max-width: 900px) { .folded { --shelf-width: 3.25rem } } /* the controls under the video need the room */
+.folded :is(#shelf > :not(#above, #floating), #above > :not(#open-settings, #expand, #fold), #floating > :not(#status)) { display: none }
+.folded #above { flex: 1; display: flex; flex-direction: column; gap: .75rem; align-items: center; height: auto; margin: 1.75rem 0 0 } /* the first is level with the title and Share */
+.folded #above::after { display: none }
+.folded #above > :is(#open-settings, #expand, #fold) { width: 2.5rem; height: 2.5rem }
+.folded #fold { order: -1 }
+.folded #floating { inset-inline: calc((var(--shelf-width) - 2.5rem) / 2); width: auto }
+.folded #status { justify-content: center; min-height: 2.5rem; padding: 0 }
 .folded #status > :not(i) { display: none }
 body:not(.folded) #fold .shows, .folded #fold .hides, .library #expand .tiles, body:not(.library) #expand .player { display: none }
 /* These go by the width of the rows, because the picture can be narrower than the window. */
-@container (max-width: 50.99rem) { /* less than the narrowest the padding allows, so wrapping can't change the width back */
-  #finish { grid-template-columns: 1fr auto }
-  #keepers { grid-column: 2 }
-  #bookmarks { grid-area: 1 / 1 / auto / -1; justify-self: center } /* a row of its own, still in the middle */
+@container (max-width: 56rem) { #tools { grid-template-columns: auto minmax(0, 1fr) auto } #moments { justify-self: center } }
+@container (max-width: 42.5rem) { #reset span { display: none } }
+@container (max-width: 41rem) {
+  #sound span { display: none }
+  #hear { margin-left: -.5rem }
+  #sound, #reset { padding: 0 .5rem }
+  #bookmarks span { min-width: 7.5rem }
 }
-@container (min-width: 34rem) and (max-width: 62rem) { /* four buttons on the left need the bookmarks out of the way sooner */
-  #finish:has(#match:not([hidden])):has(#unshare:not([hidden])) {
-    grid-template-columns: 1fr auto;
-    #keepers { grid-column: 2 }
-    #bookmarks { grid-area: 1 / 1 / auto / -1; justify-self: center }
-  }
+@container (max-width: 36rem) { /* the arrows stay, and the symbols above the strip say what they are when you point at them */
+  #events { width: 2.25rem; padding: 0; justify-content: center }
+  #events span { display: none }
 }
-@container (max-width: 42rem) { /* the title gets a row of its own */
-  #heading { grid-template-columns: minmax(0, 1fr) auto }
-  #name { grid-area: 1 / 1 / auto / -1 }
-  #reset { grid-area: 2 / 1; justify-self: end }
-  #range { grid-area: 2 / 2 }
+@container (max-width: 30rem) {
+  #bookmarks span { display: none }
+  #tools, #moments, #result { gap: .125rem }
+  #save { min-width: 0; padding: 0 .625rem }
 }
-@container (max-width: 34rem) {
-  #range { grid-area: 2 / 1 / auto / -1 }
-  #range button { padding: 0 .5rem }
-  #name { grid-column: 1 }
-  #reset { grid-area: 1 / 2 }
-  #length { min-width: 5rem }
-  #file { flex-wrap: wrap }
-  #keepers { grid-column: 1 / -1 }
-  #keepers button { flex: 1; min-width: 0 }
-  #bookmarks { width: 100% }
-  #bookmarks span { flex: 1; min-width: 0 }
-  #bookmarks .plain { width: 1.75rem }
-  #trim-mark { padding: 0 .625rem }
+@container (max-width: 23rem) {
+  #here svg { display: none }
+  #here button { padding: 0 .5rem }
+  #bookmarks .plain, #tools .icon, #events { width: 1.75rem }
+  #save { padding: 0 .5rem }
+}
+@media (max-width: 700px) { /* the title and its buttons share one row */
+  #heading { gap: .25rem }
+  #title { font-size: 1.1875rem }
+  #file { gap: 0 }
+  #file .icon { width: 1.875rem }
+  #share { min-width: 5.5rem; padding: 0 .5rem }
 }
 @media (max-height: 560px) {
-  #desk { --strip: 2.5rem; padding-bottom: .5rem }
+  #desk { --strip: 2.5rem }
+  #heading { padding-top: .375rem }
   #name { height: 2.25rem }
   #title { font-size: 1.1875rem }
-  #heading { row-gap: .25rem; padding-bottom: .5625rem }
-  #range { height: 2.25rem }
-  #length b { font-size: 1rem }
-  #finish { row-gap: .25rem }
+  #share { height: 2.25rem }
+  #screen { margin-block: .375rem }
+  #tools { min-height: 2.25rem; padding-bottom: 0 }
 }
+/* One solid surface, darker than the list and the title bar around it, so the picture stands out and it looks the same with every clip. */
+body:has(#bench:not([hidden])) { background: var(--shelf) }
+#bench { margin: .875rem; border-radius: 14px; background: #191d25; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge) 55%, transparent) }
+/* The last one is the space between the title and the picture. The sides keep it in the panel's corners, also when the picture
+   is narrower than the panel. */
+#bench #heading { padding: .75rem 2rem 1.25rem; translate: 0 max(0px, var(--above, 0px) - .25rem) }
+#bench #desk { background: none }
+#bench #strip::before { background: #0f1218 } /* or it would be lighter than the panel */
+#bench :is(#share:disabled:not(.busy), #bookmarks) { background: color-mix(in srgb, var(--raised) 60%, transparent) }
+@media (max-width: 900px), (max-height: 640px) {
+  #bench { --side: max(.75rem, (100% - max(var(--picture, 100%), 51rem)) / 2); margin: .375rem; border-radius: 10px }
+  #bench #screen { margin-inline: .75rem }
+  .folded #above { margin-top: 1.25rem }
+  #bench #heading { padding: .75rem }
+}
+@media (max-height: 560px) { #bench #heading { padding-block: .25rem } .folded #above { margin-top: .5rem } }
+/* The title stays level with the buttons in the strip. The picture sits closer to it, which leaves room above the row with Sound and Trim:
+   what the first line takes away above the picture, the second one adds below it, so the picture keeps its size. */
+.folded #bench #heading { translate: none; padding-bottom: .125rem }
+.folded #bench #screen { margin-bottom: 1.75rem }
+@media (max-width: 900px), (max-height: 640px) { .folded #bench #screen { margin-bottom: 1.25rem } }
+@media (max-height: 560px) { .folded #bench #screen { margin-bottom: .5rem } }
+.folded #bench { margin-left: 0 } /* or the buttons wouldn't look centered between the window's edge and the panel */
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important } }
 
 /* ---- settings ---- */
-#update { margin: .5rem .75rem 0; min-height: 2.5rem }
-#shelf:has(#status[hidden]) #update { margin-bottom: .75rem }
+#update { min-height: 2.5rem }
 #update, #look-for-update.ready { background: var(--on); color: var(--dark); font-weight: 600 }
 :is(#update, #look-for-update.ready):hover:not(:disabled) { background: var(--on); filter: brightness(1.1) }
 :is(#update, #look-for-update):disabled { background: var(--panel); color: var(--soft); opacity: 1 }
-#open-settings:hover:not(:disabled) { background: var(--panel) }
-#open-settings[aria-current=true] { background: var(--raised); color: var(--ink) }
 #settings { grid-area: 2 / 2; container-type: inline-size; scrollbar-gutter: stable both-edges; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
 #settings header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; max-width: 46rem; margin: 0 auto; padding: 1.25rem 1.5rem .75rem; background: var(--room) }
 #tabs { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: .25rem }
@@ -686,8 +795,8 @@ body:not(.folded) #fold .shows, .folded #fold .hides, .library #expand .tiles, b
 .option :is(label, b) { font-weight: 600 }
 .option p { grid-column: 1; margin: .125rem 0 0; color: var(--soft); font-size: .8125rem }
 .option p:empty { display: none }
-:is(#options, #confirm, #top, #sending, #join) em { font-style: normal } /* only a colour: bold is for headings, an underline for what you can click */
-:is(#options, #confirm, #top, #sending, #join) em.now { color: var(--now) }
+:is(#options, #confirm, #batch, #sending, #join) em { font-style: normal } /* only a colour: bold is for headings, an underline for what you can click */
+:is(#options, #confirm, #batch, #sending, #join) em.now { color: var(--now) }
 :is(#confirm, #sending) em.recordings { color: var(--session) }
 :is(#confirm, #sending) em.clips { color: var(--play) }
 :is(#options, #confirm) em.app { color: var(--app) }
@@ -800,6 +909,7 @@ dialog h2 { text-wrap: balance; margin: 0 0 .5rem; font: 1.25rem var(--figures) 
 #confirm .danger { background: var(--nord11); color: var(--ink); font-weight: 600 }
 #confirm .danger:hover { background: color-mix(in srgb, var(--nord11) 80%, white) }
 #estimate { margin: .75rem 0; color: var(--ink) }
+.legal { margin: .875rem 0 0; color: var(--soft); font-size: .75rem; opacity: .85 }
 .lead { margin: .25rem 0 .5rem; color: var(--soft); font-size: .8125rem }
 #games { margin: 0; padding: 0; list-style: none }
 #games li { display: flex; align-items: center; gap: .75rem; padding: .375rem 0; border-bottom: 1px solid var(--edge) }
